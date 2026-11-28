@@ -32,6 +32,11 @@ Linux and under Wine only, not on a real Windows PC.
   as `recent1..recent4` in `Organimizer.ini`; the last folder of an older
   INI is moved into Recent.
 - Help (HELP.md) explains the two modes; README.txt updated.
+- Plex tab: two subtitle files for the same video no longer become
+  `Name.en.srt` and `Name.en (1).srt` (Plex then shows the second as
+  Unknown). Official flags from the source (`.sdh`, `.cc`, `.hi`,
+  `.forced`) are kept; two unmarked files of the same language use the
+  other official ISO code (`.en` / `.eng`). Same in Rename only.
 
 ## 3.0.5 – Plex naming Help, official extras and stacked files (branch `v3-organimizer`, not released yet)
 - Help (F1) now has a **Plex tab** chapter that explains official Plex Media

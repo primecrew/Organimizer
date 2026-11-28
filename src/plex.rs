@@ -1213,6 +1213,125 @@ pub fn subtitle_tags(suffix: &str) -> Vec<String> {
     v
 }
 
+/// Official ISO 639-1 ↔ 639-2/B pair. Plex and Jellyfin both accept either
+/// form as the same language (`en` / `eng`, `es` / `spa`, ...).
+fn alt_lang_code(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "en" => "eng",
+        "eng" => "en",
+        "es" => "spa",
+        "spa" => "es",
+        "fr" => "fre",
+        "fre" | "fra" => "fr",
+        "de" => "ger",
+        "ger" | "deu" => "de",
+        "it" => "ita",
+        "ita" => "it",
+        "pt" => "por",
+        "por" => "pt",
+        "nl" => "dut",
+        "dut" | "nld" => "nl",
+        "sv" => "swe",
+        "swe" => "sv",
+        "no" => "nor",
+        "nor" => "no",
+        "da" => "dan",
+        "dan" => "da",
+        "fi" => "fin",
+        "fin" => "fi",
+        "pl" => "pol",
+        "pol" => "pl",
+        "ru" => "rus",
+        "rus" => "ru",
+        "ja" => "jpn",
+        "jpn" => "ja",
+        "zh" => "chi",
+        "chi" | "zho" => "zh",
+        "ko" => "kor",
+        "kor" => "ko",
+        "ar" => "ara",
+        "ara" => "ar",
+        "he" => "heb",
+        "heb" => "he",
+        "tr" => "tur",
+        "tur" => "tr",
+        "el" => "gre",
+        "gre" | "ell" => "el",
+        "cs" => "cze",
+        "cze" | "ces" => "cs",
+        "hu" => "hun",
+        "hun" => "hu",
+        "ro" => "rum",
+        "rum" | "ron" => "ro",
+        "hi" => "hin",
+        "hin" => "hi",
+        "th" => "tha",
+        "tha" => "th",
+        "vi" => "vie",
+        "vie" => "vi",
+        "id" => "ind",
+        "ind" => "id",
+        "uk" => "ukr",
+        "ukr" => "uk",
+        _ => return None,
+    })
+}
+
+fn subtitle_file_name(video_stem: &str, tags: &[String], ext: &str) -> String {
+    let ext = if ext.starts_with('.') { ext.to_lowercase() } else { format!(".{}", ext.to_lowercase()) };
+    let mut n = video_stem.to_string();
+    for t in tags {
+        n.push('.');
+        n.push_str(t);
+    }
+    n.push_str(&ext);
+    n
+}
+
+/// A unique sidecar name that keeps the language a clean dotted token, so
+/// Plex and Jellyfin still detect it. `Name.en (1).srt` is avoided: Plex
+/// then shows the language as Unknown. When two same-language files have
+/// no distinguishing flag (`forced` / `sdh` / `cc`), the second uses the
+/// other official ISO code (`en` ↔ `eng`), which both servers parse as
+/// that language.
+fn unique_subtitle_name(
+    dest_dir: &Path,
+    video_stem: &str,
+    tags: &[String],
+    ext: &str,
+    reserved: &HashSet<String>,
+    source: &Path,
+) -> (String, bool) {
+    let taken = |name: &str| {
+        let p = dest_dir.join(name);
+        reserved.contains(&crate::plan::key(&p)) || (p.exists() && !same_file(source, &p))
+    };
+    let first = subtitle_file_name(video_stem, tags, ext);
+    if !taken(&first) {
+        return (first, false);
+    }
+    if let Some(alt) = tags.first().and_then(|c| alt_lang_code(c)) {
+        let mut t = tags.to_vec();
+        t[0] = alt.to_string();
+        let name = subtitle_file_name(video_stem, &t, ext);
+        if !taken(&name) {
+            return (name, true);
+        }
+    }
+    // A third (or further) file of the same language with no flag: keep
+    // the language token, number after it. Never `en (1).srt`.
+    let dotted = tags.iter().map(String::as_str).collect::<Vec<_>>().join(".");
+    let mid = if dotted.is_empty() { String::new() } else { format!(".{dotted}") };
+    let ext = if ext.starts_with('.') { ext.to_lowercase() } else { format!(".{}", ext.to_lowercase()) };
+    for n in 1.. {
+        let name = format!("{video_stem}{mid}.{n}{ext}");
+        if !taken(&name) {
+            return (name, true);
+        }
+    }
+    unreachable!()
+}
+
 // ---------------------------------------------------------------------------
 // Scan results -> preview rows -> plan
 // ---------------------------------------------------------------------------
@@ -1983,23 +2102,16 @@ pub fn build_plan_mode(root: &Path, rows: &[Row], dest: &Destination, mode: Plex
             Some(v) => match video_final.get(&v) {
                 Some((_, vp)) if rename_only => {
                     // a subtitle stays in its own folder, named after its video
-                    let mut n = file_stem_of(vp);
-                    for t in &r.sub_tags {
-                        n.push('.');
-                        n.push_str(t);
-                    }
-                    n.push_str(&ext.to_lowercase());
+                    let (n, _) =
+                        unique_subtitle_name(&current_dir, &file_stem_of(vp), &r.sub_tags, ext, &reserved, &r.source);
                     (current_dir.clone(), Some(PathBuf::from(n)))
                 }
                 Some((vroot, vp)) => {
-                    let mut n = file_stem_of(vp);
-                    for t in &r.sub_tags {
-                        n.push('.');
-                        n.push_str(t);
-                    }
-                    n.push_str(&ext.to_lowercase());
+                    let dest_dir = vp.parent().map(Path::to_path_buf).unwrap_or_else(|| vroot.clone());
+                    let (n, _) =
+                        unique_subtitle_name(&dest_dir, &file_stem_of(vp), &r.sub_tags, ext, &reserved, &r.source);
                     let rel_dir = vp.parent().and_then(|p| p.strip_prefix(vroot).ok()).map(Path::to_path_buf);
-                    (vroot.clone(), rel_dir.map(|d| d.join(n)))
+                    (vroot.clone(), Some(rel_dir.map(|d| d.join(&n)).unwrap_or_else(|| PathBuf::from(&n))))
                 }
                 None => (root.to_path_buf(), None),
             },
@@ -2310,6 +2422,7 @@ mod tests {
         assert_eq!(subtitle_tags(".pt-BR"), vec!["pt-BR"]);
         assert_eq!(subtitle_tags(".fr.forced.default"), vec!["fr", "forced", "default"]);
         assert_eq!(subtitle_tags(".en.cc"), vec!["en", "sdh"]);
+        assert_eq!(subtitle_tags(".eng.hi"), vec!["en", "sdh"], "hi after a language is SDH, not Hindi");
         assert_eq!(subtitle_tags(".hi"), vec!["hi"], "alone, hi is Hindi");
         assert!(subtitle_tags("").is_empty() && subtitle_tags(".xyz").is_empty());
     }
@@ -2450,6 +2563,88 @@ mod tests {
         assert!(u.errors.is_empty(), "{:?}", u.errors);
         assert!(root.join("Heat.1995.1080p.mkv").is_file() && root.join("mystery file.mkv").is_file());
         assert!(!root.join("Mystery").exists(), "folders created by Apply are removed by Undo");
+    }
+
+    /// Two (different) English subtitles for one episode used to collapse
+    /// to `.en.srt` and `.en (1).srt`. Plex then shows the second as
+    /// Unknown. Official flags are kept; two unmarked files use `en`/`eng`.
+    #[test]
+    fn two_english_subtitles_full_sort_keep_parseable_language() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let season = root.join("Star Trek The Next Generation/Season 07");
+        std::fs::create_dir_all(season.join("Subs/Star.Trek.The.Next.Generation.S07E12")).unwrap();
+        let files = [
+            "Star Trek The Next Generation/Season 07/Star.Trek.The.Next.Generation.S07E12.mkv",
+            "Star Trek The Next Generation/Season 07/Subs/Star.Trek.The.Next.Generation.S07E12/2_English.srt",
+            "Star Trek The Next Generation/Season 07/Subs/Star.Trek.The.Next.Generation.S07E12/3_English.srt",
+            "Star Trek The Next Generation/Season 07/Star.Trek.The.Next.Generation.S07E13.mkv",
+            "Star Trek The Next Generation/Season 07/Star.Trek.The.Next.Generation.S07E13.en.srt",
+            "Star Trek The Next Generation/Season 07/Star.Trek.The.Next.Generation.S07E13.en.sdh.srt",
+            "Star Trek The Next Generation/Season 07/Star.Trek.The.Next.Generation.S07E14.mkv",
+            "Star Trek The Next Generation/Season 07/Star.Trek.The.Next.Generation.S07E14.en.srt",
+            "Star Trek The Next Generation/Season 07/Star.Trek.The.Next.Generation.S07E14.eng.hi.srt",
+            "Star Trek The Next Generation/Season 07/Star.Trek.The.Next.Generation.S07E15.mkv",
+            "Star Trek The Next Generation/Season 07/Star.Trek.The.Next.Generation.S07E15.en.srt",
+            "Star Trek The Next Generation/Season 07/Star.Trek.The.Next.Generation.S07E15.en.forced.srt",
+            "Star Trek The Next Generation/Season 07/Star.Trek.The.Next.Generation.S07E16.mkv",
+            "Star Trek The Next Generation/Season 07/Star.Trek.The.Next.Generation.S07E16.en.srt",
+            "Star Trek The Next Generation/Season 07/Star.Trek.The.Next.Generation.S07E16.English.srt",
+        ];
+        let paths: Vec<PathBuf> = files
+            .iter()
+            .map(|f| {
+                let p = root.join(f);
+                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                std::fs::write(&p, b"x").unwrap();
+                p
+            })
+            .collect();
+        let rows = analyze_files(root, &paths);
+        let plan = build_plan(root, &rows, &Destination::default());
+        let dests: Vec<String> = plan
+            .items
+            .iter()
+            .filter(|i| i.source.extension().is_some_and(|e| e.eq_ignore_ascii_case("srt")))
+            .map(|i| i.dest_path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"))
+            .collect();
+        assert!(dests.iter().all(|d| !d.contains(" (1).")), "language-breaking suffix: {dests:?}");
+        let base = "Star Trek The Next Generation/Season 07/Star Trek The Next Generation - ";
+        let mut got = dests.clone();
+        got.sort();
+        let mut want = vec![
+            format!("{base}s07e12.en.srt"),
+            format!("{base}s07e12.eng.srt"),
+            format!("{base}s07e13.en.srt"),
+            format!("{base}s07e13.en.sdh.srt"),
+            format!("{base}s07e14.en.srt"),
+            format!("{base}s07e14.en.sdh.srt"),
+            format!("{base}s07e15.en.srt"),
+            format!("{base}s07e15.en.forced.srt"),
+            format!("{base}s07e16.en.srt"),
+            format!("{base}s07e16.eng.srt"),
+        ];
+        want.sort();
+        assert_eq!(got, want);
+        // apply + undo: both English files from the Subs pack are kept
+        let rep = crate::ops::execute(&plan, &std::sync::atomic::AtomicBool::new(false), &mut |_, _, _| {});
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        assert!(root.join(format!("{base}s07e12.en.srt")).is_file());
+        assert!(root.join(format!("{base}s07e12.eng.srt")).is_file());
+        let u = crate::ops::undo(&rep.undo_log.unwrap(), &mut |_, _| {});
+        assert!(u.errors.is_empty(), "{:?}", u.errors);
+        assert!(
+            root.join(
+                "Star Trek The Next Generation/Season 07/Subs/Star.Trek.The.Next.Generation.S07E12/2_English.srt"
+            )
+            .is_file()
+        );
+        assert!(
+            root.join(
+                "Star Trek The Next Generation/Season 07/Subs/Star.Trek.The.Next.Generation.S07E12/3_English.srt"
+            )
+            .is_file()
+        );
     }
 }
 
@@ -2871,5 +3066,37 @@ mod rename_only_tests {
         );
         let heat = plan.items.iter().find(|i| i.source.ends_with("Heat/Heat.mkv")).unwrap();
         assert_eq!(heat.status, Status::AlreadySorted, "Heat\\Heat.mkv is already named for its folder");
+    }
+
+    #[test]
+    fn two_english_subtitles_rename_only_keep_parseable_language() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("TV");
+        let season = root.join("Star Trek The Next Generation/Season 07");
+        touch(&season.join("Star.Trek.The.Next.Generation.S07E13.mkv"));
+        touch(&season.join("Star.Trek.The.Next.Generation.S07E13.en.srt"));
+        touch(&season.join("Star.Trek.The.Next.Generation.S07E13.en.sdh.srt"));
+        touch(&season.join("Star.Trek.The.Next.Generation.S07E16.mkv"));
+        touch(&season.join("Star.Trek.The.Next.Generation.S07E16.en.srt"));
+        touch(&season.join("Star.Trek.The.Next.Generation.S07E16.English.srt"));
+        touch(&season.join("Subs/Star.Trek.The.Next.Generation.S07E16/2_English.srt"));
+        let rows = scan(&root);
+        let plan = build_plan_mode(&root, &rows, &Destination::default(), PlexMode::RenameOnly, &[]);
+        let dests: Vec<String> = plan
+            .items
+            .iter()
+            .filter(|i| i.source.extension().is_some_and(|e| e.eq_ignore_ascii_case("srt")) && i.status == Status::Move)
+            .map(|i| i.dest_path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/"))
+            .collect();
+        assert!(dests.iter().all(|d| !d.contains(" (1).")), "{dests:?}");
+        assert!(
+            dests.iter().any(|d| d.ends_with("Season 07/Star Trek The Next Generation - s07e13.en.sdh.srt")),
+            "{dests:?}"
+        );
+        let e16: Vec<_> = dests.iter().filter(|d| d.contains("s07e16")).cloned().collect();
+        assert_eq!(e16.len(), 3, "{dests:?}");
+        assert!(e16.iter().any(|d| d.ends_with("s07e16.en.srt") && !d.contains("/Subs/")), "{e16:?}");
+        assert!(e16.iter().any(|d| d.ends_with("s07e16.eng.srt") && !d.contains("/Subs/")), "{e16:?}");
+        assert!(e16.iter().any(|d| d.contains("/Subs/") && d.ends_with("s07e16.en.srt")), "{e16:?}");
     }
 }

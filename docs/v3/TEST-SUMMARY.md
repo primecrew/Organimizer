@@ -6,8 +6,8 @@ before merging, tagging or releasing.
 
 ## Automated
 
-- `cargo test --no-default-features`: 171 tests pass:
-  - 164 unit tests (Plex Rename only: inside a Season folder, show folder,
+- `cargo test --no-default-features`: 173 tests pass:
+  - 166 unit tests (Plex Rename only: inside a Season folder, show folder,
     library root, doubtful parents flagged, missing year is only a note
     plus an unticked add-year fix, folder fixes unticked by
     default, folder-fix collision never applied, apply + undo of folder

@@ -258,7 +258,11 @@ The language code is ISO-639-1 (two letters) or ISO-639-2/B (three
 letters). `forced` is for foreign-language lines only. `sdh` or `cc` is
 for subtitles for the deaf and hard of hearing. Organimizer keeps
 language / forced / sdh tags when it renames a subtitle with its
-video.
+video. If two files of the same language have no distinguishing flag,
+the second is named with the other official language code (`.en.srt`
+and `.eng.srt`): Plex and Jellyfin both still read that as English. A
+` (1)` added before `.srt` (`.en (1).srt`) would make Plex show the
+language as Unknown.
 
 ### Movie extras
 
