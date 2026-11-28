@@ -7,13 +7,14 @@ or releasing.
 
 ## Automated
 
-- `cargo test --no-default-features`: 185 tests pass:
-  - 178 unit tests (3.0.7: SDH / forced detection from subtitle text —
+- `cargo test --no-default-features`: 187 tests pass:
+  - 180 unit tests (3.0.7: SDH / forced detection from subtitle text —
     user-like 584-cue plain vs 619-cue / 59-sound-cue SDH packs, 10-cue
     and 3% thresholds, years in parentheses are not sound cues, UTF-8 BOM
     / UTF-16 LE+BE / Windows-1252, VTT and ASS cues, `.en` + `.en.sdh`
     naming and `SDH: 59 sound cues` Why text, a much shorter sibling
-    tagged `.en.forced`, amber/red rows start unticked in Rename only and
+    tagged `.en.forced`, an unmarked second English track named `.eng` or
+    `.en.1` is amber and starts unticked, amber/red rows start unticked in Rename only and
     Full sort with subtitles following the video, Movies & TV tab name
     and version 3.0.7; plus 3.0.6 Plex Rename only: inside a Season
     folder, show folder, library root, doubtful parents flagged, missing

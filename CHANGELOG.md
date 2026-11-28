@@ -12,6 +12,10 @@ Linux and under Wine only, not on a real Windows PC.
   tagged `.forced`. Naming is then `.en`, `.en.sdh` or `.en.forced`; only if two
   unmarked files of the same language still collide do they use `.en` / `.eng`.
   The Why column shows the reason, for example `SDH: 59 sound cues`.
+  A fallback name (`.eng` or `.en.1`) means content could not tell the tracks
+  apart: that row is amber, starts unticked, and Why says e.g. `Second English
+  track; couldn't tell if SDH or forced, named .eng`. Content-detected SDH and
+  forced rows stay ticked.
 - The **Plex Media** tab is renamed **Movies & TV**. Help says it works with
   Plex, Jellyfin, Emby and Kodi (Plex-style names).
 - Medium and Low confidence (amber / red) rows start **unticked** in both

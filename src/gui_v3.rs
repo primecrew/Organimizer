@@ -1439,7 +1439,12 @@ impl App {
                     });
                     row.col(|ui| {
                         if r.subtitle_of.is_some() {
-                            ui.label(RichText::new("sub").weak());
+                            if r.analysis.confidence < Confidence::High {
+                                let c = r.analysis.confidence;
+                                dot_label(ui, conf_color(c), c.label()).on_hover_text("This subtitle could not be told apart as SDH or forced; please check");
+                            } else {
+                                ui.label(RichText::new("sub").weak());
+                            }
                         } else if r.analysis.kind == Kind::Skip {
                             ui.label(RichText::new("-").weak()).on_hover_text("Skipped: this file stays where it is");
                         } else {

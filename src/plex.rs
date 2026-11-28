@@ -1883,11 +1883,15 @@ pub fn analyze_files_mode(root: &Path, files: &[PathBuf], mode: PlexMode) -> Vec
             rows
         }
     };
+    flag_ambiguous_subtitles(&mut rows, root, mode);
     apply_include_defaults(&mut rows);
     rows
 }
 
-/// Videos below High confidence start unticked; subtitles follow their video.
+/// Videos below High confidence start unticked. Subtitles follow their
+/// video, except an unmarked same-language file that had to be named
+/// `.eng` / `.en.1` (content could not tell SDH from forced): those rows
+/// are amber and start unticked even when the video is ticked.
 fn apply_include_defaults(rows: &mut [Row]) {
     for r in rows.iter_mut().filter(|r| r.subtitle_of.is_none()) {
         r.include = r.analysis.kind != Kind::Skip && r.analysis.confidence == Confidence::High;
@@ -1895,8 +1899,91 @@ fn apply_include_defaults(rows: &mut [Row]) {
     let n = rows.len();
     for i in 0..n {
         if let Some(v) = rows[i].subtitle_of {
-            rows[i].include = rows.get(v).is_some_and(|vr| vr.include);
+            let video_on = rows.get(v).is_some_and(|vr| vr.include);
+            rows[i].include = video_on && rows[i].analysis.confidence == Confidence::High;
         }
+    }
+}
+
+fn language_label(code: &str) -> String {
+    match code {
+        "en" | "eng" => "English".into(),
+        "es" | "spa" => "Spanish".into(),
+        "fr" | "fre" | "fra" => "French".into(),
+        "de" | "ger" | "deu" => "German".into(),
+        "it" | "ita" => "Italian".into(),
+        "ja" | "jpn" => "Japanese".into(),
+        "pt" | "por" => "Portuguese".into(),
+        "zh" | "chi" | "zho" => "Chinese".into(),
+        "ko" | "kor" => "Korean".into(),
+        "ru" | "rus" => "Russian".into(),
+        "" => "same-language".into(),
+        other => other.to_string(),
+    }
+}
+
+fn subtitle_fallback_reason(video_stem: &str, dest_name: &str, tags: &[String]) -> String {
+    let lang = language_label(&sub_lang(tags));
+    let suffix = dest_name
+        .strip_prefix(video_stem)
+        .map(|s| s.trim_start_matches('.'))
+        .and_then(|s| s.rsplit_once('.').map(|(rest, _ext)| rest))
+        .unwrap_or("eng");
+    let which = suffix
+        .rsplit('.')
+        .next()
+        .and_then(|n| n.parse::<u32>().ok())
+        .map(|n| match n + 2 {
+            3 => "Third",
+            4 => "Fourth",
+            _ => "Another",
+        })
+        .unwrap_or("Second");
+    format!("{which} {lang} track; couldn't tell if SDH or forced, named .{suffix}")
+}
+
+/// When two unmarked same-language tracks would get the same dest name,
+/// `unique_subtitle_name` falls back to the other ISO code or `.en.1`.
+/// Those rows are marked Medium so they start amber and unticked.
+fn flag_ambiguous_subtitles(rows: &mut [Row], root: &Path, mode: PlexMode) {
+    let rename_only = mode == PlexMode::RenameOnly;
+    let mut video_final: HashMap<usize, (PathBuf, PathBuf)> = HashMap::new();
+    for (i, r) in rows.iter().enumerate() {
+        if r.subtitle_of.is_some() {
+            continue;
+        }
+        let name = r.source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let (_, ext) = split_name(&name);
+        let current_dir = dir_of(&r.source);
+        let (lib_root, rel) = if rename_only {
+            (current_dir.clone(), rename_only_name(&r.analysis, ext, &current_dir).map(PathBuf::from))
+        } else {
+            (root.to_path_buf(), relative_path(&r.analysis, ext))
+        };
+        if let Some(rel) = rel {
+            video_final.insert(i, (lib_root.clone(), lib_root.join(rel)));
+        }
+    }
+    let mut reserved: HashSet<String> = HashSet::new();
+    let order: Vec<usize> = (0..rows.len()).filter(|&i| rows[i].subtitle_of.is_some()).collect();
+    for i in order {
+        let Some(v) = rows[i].subtitle_of else { continue };
+        let Some((vroot, vp)) = video_final.get(&v).cloned() else { continue };
+        let name = rows[i].source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let (_, ext) = split_name(&name);
+        let current_dir = dir_of(&rows[i].source);
+        let dest_dir =
+            if rename_only { current_dir } else { vp.parent().map(Path::to_path_buf).unwrap_or_else(|| vroot.clone()) };
+        let stem = file_stem_of(&vp);
+        let (n, fell_back) = unique_subtitle_name(&dest_dir, &stem, &rows[i].sub_tags, ext, &reserved, &rows[i].source);
+        reserved.insert(crate::plan::key(&dest_dir.join(&n)));
+        if !fell_back || rows[i].sub_tags.iter().any(|t| is_sub_flag(t)) {
+            continue;
+        }
+        let reason = subtitle_fallback_reason(&stem, &n, &rows[i].sub_tags);
+        rows[i].sub_reason = Some(reason);
+        rows[i].analysis.confidence = Confidence::Medium;
+        rows[i].detected.confidence = Confidence::Medium;
     }
 }
 
@@ -3191,10 +3278,41 @@ mod rename_only_tests {
             "{dests:?}"
         );
         let e16: Vec<_> = dests.iter().filter(|d| d.contains("s07e16")).cloned().collect();
-        assert_eq!(e16.len(), 3, "{dests:?}");
+        // The second unmarked English file in the season folder is named
+        // .eng, starts unticked, and is not in the Move list until ticked.
+        assert_eq!(e16.len(), 2, "{dests:?}");
         assert!(e16.iter().any(|d| d.ends_with("s07e16.en.srt") && !d.contains("/Subs/")), "{e16:?}");
-        assert!(e16.iter().any(|d| d.ends_with("s07e16.eng.srt") && !d.contains("/Subs/")), "{e16:?}");
         assert!(e16.iter().any(|d| d.contains("/Subs/") && d.ends_with("s07e16.en.srt")), "{e16:?}");
+        let season_subs: Vec<&Row> = rows
+            .iter()
+            .filter(|r| {
+                let s = r.source.to_string_lossy().replace('\\', "/");
+                s.contains("S07E16") && s.ends_with(".srt") && !s.contains("/Subs/")
+            })
+            .collect();
+        assert_eq!(season_subs.len(), 2, "two unmarked English files in the season folder");
+        let first =
+            season_subs.iter().find(|r| r.analysis.confidence == Confidence::High).expect("first .en stays High");
+        let second =
+            season_subs.iter().find(|r| r.analysis.confidence == Confidence::Medium).expect("fallback .eng is Medium");
+        assert!(first.include);
+        assert!(!second.include);
+        assert_eq!(
+            second.sub_reason.as_deref(),
+            Some("Second English track; couldn't tell if SDH or forced, named .eng")
+        );
+        // Once ticked, it is still named .eng (not " (1)").
+        let src = second.source.clone();
+        drop(season_subs);
+        let mut rows = rows;
+        let i = rows.iter().position(|r| r.source == src).unwrap();
+        rows[i].include = true;
+        let plan = build_plan_mode(&root, &rows, &Destination::default(), PlexMode::RenameOnly, &[]);
+        let eng = plan.items.iter().find(|it| it.source == src).unwrap();
+        assert_eq!(eng.status, Status::Move);
+        let dest = eng.dest_path.to_string_lossy().replace('\\', "/");
+        assert!(dest.ends_with("s07e16.eng.srt"), "{dest}");
+        assert!(!dest.contains(" (1)."));
     }
 }
 
@@ -3378,5 +3496,98 @@ mod subtitle_scan_tests {
         // The Downloads layout is the Rename-only doubt; in Full sort we
         // only require that a clearly weak file (clip.mkv) starts unticked.
         let _ = lost;
+    }
+
+    /// Two unmarked English files that content cannot tell apart: the
+    /// second is named .eng, marked amber, and starts unticked. A
+    /// content-detected SDH/forced sibling stays High and ticked.
+    #[test]
+    fn unmarked_second_english_is_amber_and_unticked() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let files = vec![
+            write_tree(root, "Firefly/Season 04/Firefly.S04E03.mkv", b"x"),
+            write_tree(root, "Firefly/Season 04/Subs/Firefly.S04E03/2_English.srt", plain_srt(40).as_bytes()),
+            write_tree(root, "Firefly/Season 04/Subs/Firefly.S04E03/3_English.srt", plain_srt(584).as_bytes()),
+            write_tree(root, "Firefly/Season 04/Subs/Firefly.S04E03/4_English.srt", sdh_srt(560, 59).as_bytes()),
+            write_tree(root, "Firefly/Season 04/Subs/Firefly.S04E03/5_English.srt", plain_srt(580).as_bytes()),
+        ];
+        for mode in [PlexMode::FullSort, PlexMode::RenameOnly] {
+            let rows = analyze_files_mode(root, &files, mode);
+            let forced = row_ending(&rows, "2_English.srt");
+            let first_plain = row_ending(&rows, "3_English.srt");
+            let sdh = row_ending(&rows, "4_English.srt");
+            let second_plain = row_ending(&rows, "5_English.srt");
+            assert_eq!(forced.sub_tags, vec!["en".to_string(), "forced".to_string()]);
+            assert_eq!(forced.analysis.confidence, Confidence::High);
+            assert!(forced.include, "{mode:?}: forced stays ticked");
+            assert_eq!(sdh.sub_tags, vec!["en".to_string(), "sdh".to_string()]);
+            assert_eq!(sdh.analysis.confidence, Confidence::High);
+            assert!(sdh.include, "{mode:?}: SDH stays ticked");
+            assert_eq!(first_plain.sub_tags, vec!["en"]);
+            assert_eq!(first_plain.analysis.confidence, Confidence::High);
+            assert!(first_plain.include, "{mode:?}: first plain stays ticked");
+            assert_eq!(second_plain.sub_tags, vec!["en"]);
+            assert_eq!(second_plain.analysis.confidence, Confidence::Medium);
+            assert!(!second_plain.include, "{mode:?}: fallback .eng starts unticked");
+            assert_eq!(
+                second_plain.sub_reason.as_deref(),
+                Some("Second English track; couldn't tell if SDH or forced, named .eng")
+            );
+            // Tick it: the plan still uses .eng, never " (1)".
+            let mut rows = rows;
+            let i = rows.iter().position(|r| r.source.ends_with("5_English.srt")).unwrap();
+            rows[i].include = true;
+            let plan = build_plan_mode(root, &rows, &Destination::default(), mode, &[]);
+            let mut got = dests(&plan, root);
+            got.sort();
+            for want in [
+                "Firefly - s04e03.en.forced.srt",
+                "Firefly - s04e03.en.sdh.srt",
+                "Firefly - s04e03.en.srt",
+                "Firefly - s04e03.eng.srt",
+            ] {
+                assert!(got.iter().any(|d| d.ends_with(want)), "missing {want} in {got:?} ({mode:?})");
+            }
+            assert!(got.iter().all(|d| !d.contains(" (1).")), "{got:?}");
+        }
+    }
+
+    #[test]
+    fn third_unmarked_english_is_named_en_1_and_unticked() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let files = vec![
+            write_tree(root, "Firefly/Season 04/Firefly.S04E03.mkv", b"x"),
+            write_tree(root, "Firefly/Season 04/Subs/Firefly.S04E03/3_English.srt", plain_srt(500).as_bytes()),
+            write_tree(root, "Firefly/Season 04/Subs/Firefly.S04E03/5_English.srt", plain_srt(500).as_bytes()),
+            write_tree(root, "Firefly/Season 04/Subs/Firefly.S04E03/6_English.srt", plain_srt(500).as_bytes()),
+        ];
+        let rows = analyze_files_mode(root, &files, PlexMode::FullSort);
+        let a = row_ending(&rows, "3_English.srt");
+        let b = row_ending(&rows, "5_English.srt");
+        let c = row_ending(&rows, "6_English.srt");
+        assert!(a.include && a.analysis.confidence == Confidence::High);
+        assert!(!b.include && b.analysis.confidence == Confidence::Medium);
+        assert_eq!(b.sub_reason.as_deref(), Some("Second English track; couldn't tell if SDH or forced, named .eng"));
+        assert!(!c.include && c.analysis.confidence == Confidence::Medium);
+        assert_eq!(c.sub_reason.as_deref(), Some("Third English track; couldn't tell if SDH or forced, named .en.1"));
+        let mut rows = rows;
+        for r in &mut rows {
+            if r.subtitle_of.is_some() {
+                r.include = true;
+            }
+        }
+        let plan = build_plan(root, &rows, &Destination::default());
+        let mut got = dests(&plan, root);
+        got.sort();
+        assert_eq!(
+            got,
+            vec![
+                "Firefly/Season 04/Firefly - s04e03.en.1.srt".to_string(),
+                "Firefly/Season 04/Firefly - s04e03.en.srt".to_string(),
+                "Firefly/Season 04/Firefly - s04e03.eng.srt".to_string(),
+            ]
+        );
     }
 }
