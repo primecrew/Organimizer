@@ -12,7 +12,7 @@
 //! Presets (Load, Save current, Manage Presets), Favorites, Tools (Options,
 //! Folder Blacklist, open the settings / undo-log folder), Help.
 //!
-//! 3.0: two top-level tabs, Organize (the 2.x pipeline) and Plex Media
+//! 3.0: two top-level tabs, Organize (the 2.x pipeline) and Movies & TV
 //! (see `gui_v3.rs`).
 
 #[path = "gui_v3.rs"]
@@ -313,7 +313,7 @@ pub struct App {
     icon_tex: egui::TextureHandle,
     /// Automatic height of the steps 1–3 panel, decided on the first frame.
     setup_default_h: Option<f32>,
-    /// 3.0: Organize or Plex Media tab.
+    /// 3.0: Organize or Movies & TV tab.
     mode: Mode,
     plex: v3::PlexState,
     lookup: lookup_ui::LookupState,
@@ -2215,7 +2215,7 @@ impl App {
         Filter::for_group(self.s.file_types, &self.s.extensions, &self.s.custom_extensions)
     }
 
-    /// Top-level tabs: Organize | Plex Media.
+    /// Top-level tabs: Organize | Movies & TV.
     fn mode_bar(&mut self, ui: &mut egui::Ui) {
         let locked = self.locked();
         egui::Panel::top("mode").show(ui, |ui| {
@@ -2226,8 +2226,8 @@ impl App {
                     (Mode::Organize, "Organize", "Rename files with rules and sort them into date folders"),
                     (
                         Mode::Plex,
-                        "Plex Media",
-                        "Analyze movies and TV episodes and move them into the layout Plex expects",
+                        about::MOVIES_TV_TAB,
+                        "Analyze movies and TV episodes and name them the way Plex, Jellyfin, Emby and Kodi expect",
                     ),
                 ] {
                     let sel = self.mode == m;
@@ -2239,7 +2239,10 @@ impl App {
                         self.s.mode = if m == Mode::Plex { "plex".into() } else { "organize".into() };
                         self.status = match m {
                             Mode::Plex if self.plex.status.is_empty() => {
-                                "Plex Media: choose the folder with your movies / TV episodes and click Scan.".into()
+                                format!(
+                                    "{}: choose the folder with your movies / TV episodes and click Scan.",
+                                    about::MOVIES_TV_TAB
+                                )
                             }
                             Mode::Plex => self.plex.status.clone(),
                             Mode::Organize => {
@@ -3387,7 +3390,7 @@ impl App {
                 });
                 ui.add_space(6.0);
 
-                options_group(ui, "TMDB lookup (Plex Media tab, optional)", |ui| {
+                options_group(ui, "TMDB lookup (Movies & TV tab, optional)", |ui| {
                     ui.checkbox(&mut draft.tmdb_enabled, "Look up movie and TV titles on TMDB (needs internet)")
                         .on_hover_text("Off: everything is worked out offline from file and folder names");
                     ui.horizontal(|ui| {

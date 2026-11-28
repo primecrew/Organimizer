@@ -14,6 +14,8 @@ pub const FORMER_NAME: &str = "PhotoSorter";
 pub const PUBLISHER: &str = "PrimeCrew Software";
 /// Version from Cargo.toml.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Visible name of the movies / TV tab (3.0.7; was "Plex Media").
+pub const MOVIES_TV_TAB: &str = "Movies & TV";
 /// One-line description (About, version resource Comments).
 pub const DESCRIPTION: &str = "Rename and sort files into date folders, and organize movies and TV shows for Plex";
 /// Short distribution note (docs / tests); Help > About uses a shorter line.
@@ -27,7 +29,7 @@ pub const ABOUT_NOTE: &str = "The exe is not code-signed, so Windows SmartScreen
 /// License line (About); the full text ships as LICENSE beside the exe.
 pub const LICENSE_LINE: &str = "Licensed under GPL v3";
 
-/// "Organimizer 3.0.6".
+/// "Organimizer 3.0.7".
 pub fn title_with_version() -> String {
     format!("{PRODUCT} {VERSION}")
 }
@@ -48,8 +50,9 @@ mod tests {
         assert_eq!(SHORT_NAME, "Organimizer");
         assert_eq!(PREV_PRODUCT, "PrimeCrew Organimizer");
         assert_eq!(PUBLISHER, "PrimeCrew Software");
-        assert_eq!(VERSION, "3.0.6");
-        assert_eq!(title_with_version(), "Organimizer 3.0.6");
+        assert_eq!(VERSION, "3.0.7");
+        assert_eq!(title_with_version(), "Organimizer 3.0.7");
+        assert_eq!(MOVIES_TV_TAB, "Movies & TV");
         assert!(copyright().contains("PrimeCrew Software"));
         // build.rs writes the version resource from literals; keep them in sync
         let build = include_str!("../build.rs");
@@ -62,7 +65,9 @@ mod tests {
         assert_eq!(env!("CARGO_PKG_LICENSE"), "GPL-3.0-or-later");
         // LICENSE is the unmodified official GPL v3 text (byte-identical to origin/master)
         let gpl = include_str!("../LICENSE");
-        assert!(gpl.starts_with("                    GNU GENERAL PUBLIC LICENSE\n                       Version 3, 29 June 2007"));
+        assert!(gpl.starts_with(
+            "                    GNU GENERAL PUBLIC LICENSE\n                       Version 3, 29 June 2007"
+        ));
         assert!(gpl.contains("END OF TERMS AND CONDITIONS") && gpl.lines().count() == 674);
         let copyright = include_str!("../COPYRIGHT");
         assert!(copyright.contains("Organimizer"));

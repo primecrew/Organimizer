@@ -43,6 +43,7 @@ pub mod rename;
 pub mod scan;
 pub mod session;
 pub mod settings;
+pub mod subtitle_content;
 pub mod template;
 pub mod tmdb;
 pub mod window_state;

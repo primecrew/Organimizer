@@ -1,25 +1,34 @@
-# Organimizer 3.0.6 - test summary
+# Organimizer 3.0.7 - test summary
 
-Branch `v3-organimizer`, not released. All tests below ran on Linux with
-**Wine** (no real Windows machine was available), so please test on Windows
-before merging, tagging or releasing.
+Branch `v3-organimizer`, not released. Automated tests for 3.0.7 ran on
+Linux. The 3.0.6 Wine smoke below was not re-run (this drop is commit-only;
+no installer or zip yet). Please test on Windows before merging, tagging
+or releasing.
 
 ## Automated
 
-- `cargo test --no-default-features`: 173 tests pass:
-  - 166 unit tests (Plex Rename only: inside a Season folder, show folder,
-    library root, doubtful parents flagged, missing year is only a note
-    plus an unticked add-year fix, folder fixes unticked by
-    default, folder-fix collision never applied, apply + undo of folder
-    renames, unticked fixes leave files correct; Recent folders MRU and
-    blank start; Plex name parser, per-file recognition and Why text,
-    disc rips and runtime rules, media duration from MP4/MKV/AVI headers,
-    TMDB lookup grouping / query building / episode mapping / reassign /
-    apply, the type-the-name prompt (low confidence and zero results,
-    override query with year and type, invalid year rejected, cancel
-    changes nothing) and JSON parsing against hand-written fixtures in
-    `tests/fixtures/tmdb`, extras/subtitle linking, blacklist, protected
-    file types, favorites, settings migration, plus all 2.x tests);
+- `cargo test --no-default-features`: 185 tests pass:
+  - 178 unit tests (3.0.7: SDH / forced detection from subtitle text —
+    user-like 584-cue plain vs 619-cue / 59-sound-cue SDH packs, 10-cue
+    and 3% thresholds, years in parentheses are not sound cues, UTF-8 BOM
+    / UTF-16 LE+BE / Windows-1252, VTT and ASS cues, `.en` + `.en.sdh`
+    naming and `SDH: 59 sound cues` Why text, a much shorter sibling
+    tagged `.en.forced`, amber/red rows start unticked in Rename only and
+    Full sort with subtitles following the video, Movies & TV tab name
+    and version 3.0.7; plus 3.0.6 Plex Rename only: inside a Season
+    folder, show folder, library root, doubtful parents flagged, missing
+    year is only a note plus an unticked add-year fix, folder fixes
+    unticked by default, folder-fix collision never applied, apply + undo
+    of folder renames, unticked fixes leave files correct; Recent folders
+    MRU and blank start; Plex name parser, per-file recognition and Why
+    text, disc rips and runtime rules, media duration from MP4/MKV/AVI
+    headers, TMDB lookup grouping / query building / episode mapping /
+    reassign / apply, the type-the-name prompt (low confidence and zero
+    results, override query with year and type, invalid year rejected,
+    cancel changes nothing) and JSON parsing against hand-written
+    fixtures in `tests/fixtures/tmdb`, extras/subtitle linking, blacklist,
+    protected file types, favorites, settings migration, plus all 2.x
+    tests);
   - `tests/near_miss.rs`: 111 "almost named right" inputs with the exact
     expected Plex path (`Alien.1979.Directors.Cut.1080p.mkv`,
     `The Expanse S2 E5.mkv`, `Expanse - 2x05 - Doors and Corners.mkv`,

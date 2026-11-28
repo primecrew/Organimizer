@@ -1349,6 +1349,8 @@ pub struct Row {
     pub subtitle_of: Option<usize>,
     /// Subtitles: Plex tags (`en`, `forced`, `sdh`).
     pub sub_tags: Vec<String>,
+    /// Subtitles: why an SDH / forced tag was added from the file contents.
+    pub sub_reason: Option<String>,
     /// Included in Apply.
     pub include: bool,
     /// Runtime in seconds from the container header (None = unknown).
@@ -1399,6 +1401,7 @@ fn analyze_files_with(root: &Path, files: &[PathBuf], chain: fn(&Path, &Path) ->
                 analysis: a,
                 subtitle_of: None,
                 sub_tags: vec![],
+                sub_reason: None,
                 duration: crate::duration::media_duration(f),
             });
         } else if is_subtitle(ext) {
@@ -1426,10 +1429,87 @@ fn analyze_files_with(root: &Path, files: &[PathBuf], chain: fn(&Path, &Path) ->
             analysis: a,
             subtitle_of: video,
             sub_tags: tags,
+            sub_reason: None,
             duration: None,
         });
     }
+    refine_subtitles(&mut rows);
     rows
+}
+
+/// Language / forced / SDH flags that are not a language code.
+fn is_sub_flag(tag: &str) -> bool {
+    matches!(tag, "sdh" | "cc" | "hi" | "forced" | "foreign" | "default")
+}
+
+fn sub_lang(tags: &[String]) -> String {
+    tags.iter().find(|t| !is_sub_flag(t)).cloned().unwrap_or_default()
+}
+
+fn add_sub_flag(tags: &mut Vec<String>, flag: &str) {
+    if tags.iter().any(|t| t == flag) {
+        return;
+    }
+    if flag == "sdh" && tags.iter().any(|t| matches!(t.as_str(), "sdh" | "cc" | "hi")) {
+        return;
+    }
+    if flag == "forced" && tags.iter().any(|t| matches!(t.as_str(), "forced" | "foreign")) {
+        return;
+    }
+    tags.push(flag.to_string());
+}
+
+/// When the file name has no SDH / forced flag, inspect the text: SDH if
+/// enough cues are sound descriptions, forced if a same-language sibling
+/// has far fewer cues than the longest track.
+fn refine_subtitles(rows: &mut [Row]) {
+    use crate::subtitle_content::read_subtitle_file;
+
+    let n = rows.len();
+    let mut stats: Vec<Option<crate::subtitle_content::SubtitleContent>> = vec![None; n];
+    let mut groups: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (i, r) in rows.iter().enumerate() {
+        if let Some(v) = r.subtitle_of {
+            stats[i] = read_subtitle_file(&r.source);
+            groups.entry(v).or_default().push(i);
+        }
+    }
+    for idxs in groups.into_values() {
+        for &i in &idxs {
+            let Some(st) = &stats[i] else { continue };
+            if !st.is_sdh() {
+                continue;
+            }
+            add_sub_flag(&mut rows[i].sub_tags, "sdh");
+            let msg = format!("SDH: {} sound cue{}", st.sdh_cues, if st.sdh_cues == 1 { "" } else { "s" });
+            rows[i].sub_reason = Some(msg);
+        }
+        let mut by_lang: HashMap<String, Vec<usize>> = HashMap::new();
+        for &i in &idxs {
+            by_lang.entry(sub_lang(&rows[i].sub_tags)).or_default().push(i);
+        }
+        for (lang, group) in by_lang {
+            let max_cues = group.iter().filter_map(|&i| stats[i].as_ref().map(|s| s.cues)).max().unwrap_or(0);
+            if max_cues == 0 {
+                continue;
+            }
+            for &i in &group {
+                if rows[i].sub_tags.iter().any(|t| is_sub_flag(t)) {
+                    continue;
+                }
+                let Some(st) = &stats[i] else { continue };
+                if !st.is_forced_vs(max_cues) {
+                    continue;
+                }
+                add_sub_flag(&mut rows[i].sub_tags, "forced");
+                let lang_label = if lang.is_empty() { "same-language".into() } else { lang.clone() };
+                rows[i].sub_reason = Some(format!(
+                    "forced: {} cues, under 25% of the longest {lang_label} track ({max_cues} cues)",
+                    st.cues
+                ));
+            }
+        }
+    }
 }
 
 /// Give extras the title / year of the movie or show next to them (same
@@ -1795,12 +1875,27 @@ pub fn rename_only_chain(root: &Path, file: &Path) -> Vec<String> {
 
 /// Like [`analyze_files`] for the chosen mode.
 pub fn analyze_files_mode(root: &Path, files: &[PathBuf], mode: PlexMode) -> Vec<Row> {
-    match mode {
+    let mut rows = match mode {
         PlexMode::FullSort => analyze_files(root, files),
         PlexMode::RenameOnly => {
             let mut rows = analyze_files_with(root, files, rename_only_chain);
             rename_only_review(&mut rows);
             rows
+        }
+    };
+    apply_include_defaults(&mut rows);
+    rows
+}
+
+/// Videos below High confidence start unticked; subtitles follow their video.
+fn apply_include_defaults(rows: &mut [Row]) {
+    for r in rows.iter_mut().filter(|r| r.subtitle_of.is_none()) {
+        r.include = r.analysis.kind != Kind::Skip && r.analysis.confidence == Confidence::High;
+    }
+    let n = rows.len();
+    for i in 0..n {
+        if let Some(v) = rows[i].subtitle_of {
+            rows[i].include = rows.get(v).is_some_and(|vr| vr.include);
         }
     }
 }
@@ -2857,6 +2952,9 @@ mod rename_only_tests {
         let a = &row(&rows, "breaking.bad.s02e05.720p.WEB-DL.mkv").analysis;
         assert_eq!((a.title.as_str(), a.year, a.season, a.tmdb_id), ("Breaking Bad", Some(2008), Some(2), Some(1396)));
         assert_eq!(a.confidence, Confidence::High, "{:?}", a.notes);
+        let ep6 = row(&rows, "Episode 6.mkv");
+        assert!(ep6.analysis.confidence < Confidence::High, "generic 'Episode 6' is amber");
+        assert!(!ep6.include, "amber rows start unticked");
         let fixes = folder_fixes(&season, &rows);
         assert!(fixes.is_empty(), "the chosen folder itself is never renamed: {fixes:?}");
         let plan = build_plan_mode(&season, &rows, &Destination::default(), PlexMode::RenameOnly, &fixes);
@@ -2865,7 +2963,6 @@ mod rename_only_tests {
         assert_eq!(
             m,
             vec![
-                ("Episode 6.mkv".into(), "Breaking Bad (2008) - s02e06.mkv".into()),
                 ("breaking.bad.s02e05.720p.WEB-DL.en.srt".into(), "Breaking Bad (2008) - s02e05.en.srt".into()),
                 ("breaking.bad.s02e05.720p.WEB-DL.mkv".into(), "Breaking Bad (2008) - s02e05.mkv".into()),
             ]
@@ -3098,5 +3195,188 @@ mod rename_only_tests {
         assert!(e16.iter().any(|d| d.ends_with("s07e16.en.srt") && !d.contains("/Subs/")), "{e16:?}");
         assert!(e16.iter().any(|d| d.ends_with("s07e16.eng.srt") && !d.contains("/Subs/")), "{e16:?}");
         assert!(e16.iter().any(|d| d.contains("/Subs/") && d.ends_with("s07e16.en.srt")), "{e16:?}");
+    }
+}
+
+#[cfg(test)]
+mod subtitle_scan_tests {
+    use super::*;
+    use crate::subtitle_content::SubtitleContent;
+
+    fn srt(bodies: &[&str]) -> String {
+        bodies
+            .iter()
+            .enumerate()
+            .map(|(i, t)| format!("{}\n00:00:{:02},000 --> 00:00:{:02},400\n{t}\n\n", i + 1, i % 50, i % 50))
+            .collect()
+    }
+
+    fn plain_srt(n: usize) -> String {
+        srt(&vec!["Hello, boys."; n])
+    }
+
+    fn sdh_srt(dialogue: usize, sounds: usize) -> String {
+        let mut bodies: Vec<String> = vec!["Hello, boys.".into(); dialogue];
+        let samples = [
+            "[Chattering and laughter over intercom]",
+            "Woman [over intercom]:",
+            "- [Mouths] Boys?",
+            "[Explosion over intercom]",
+            "[Sighs]",
+        ];
+        for i in 0..sounds {
+            bodies.push(samples[i % samples.len()].into());
+        }
+        let refs: Vec<&str> = bodies.iter().map(String::as_str).collect();
+        srt(&refs)
+    }
+
+    fn write_tree(root: &Path, rel: &str, bytes: &[u8]) -> PathBuf {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, bytes).unwrap();
+        p
+    }
+
+    fn dests(plan: &Plan, root: &Path) -> Vec<String> {
+        plan.items
+            .iter()
+            .filter(|i| i.source.extension().is_some_and(|e| e.eq_ignore_ascii_case("srt")))
+            .map(|i| i.dest_path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"))
+            .collect()
+    }
+
+    fn row_ending<'a>(rows: &'a [Row], end: &str) -> &'a Row {
+        rows.iter().find(|r| r.source.to_string_lossy().replace('\\', "/").ends_with(end)).unwrap_or_else(|| {
+            panic!("no row ending {end:?} in {:?}", rows.iter().map(|r| r.source.clone()).collect::<Vec<_>>())
+        })
+    }
+
+    /// The user's s04e03 pack: 3_English.srt is plain (584 cues, 0 sound
+    /// cues), 4_English.srt is SDH (619 cues, 59 sound cues).
+    #[test]
+    fn plain_and_sdh_english_named_en_and_en_sdh() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let files = vec![
+            write_tree(root, "Firefly/Season 04/Firefly.S04E03.mkv", b"x"),
+            write_tree(root, "Firefly/Season 04/Subs/Firefly.S04E03/3_English.srt", plain_srt(584).as_bytes()),
+            write_tree(root, "Firefly/Season 04/Subs/Firefly.S04E03/4_English.srt", sdh_srt(560, 59).as_bytes()),
+        ];
+        let rows = analyze_files(root, &files);
+        let plain = row_ending(&rows, "3_English.srt");
+        let sdh = row_ending(&rows, "4_English.srt");
+        assert_eq!(plain.sub_tags, vec!["en"]);
+        assert_eq!(plain.sub_reason, None);
+        assert_eq!(sdh.sub_tags, vec!["en".to_string(), "sdh".to_string()]);
+        assert_eq!(sdh.sub_reason.as_deref(), Some("SDH: 59 sound cues"));
+        let plan = build_plan(root, &rows, &Destination::default());
+        let mut got = dests(&plan, root);
+        got.sort();
+        assert_eq!(
+            got,
+            vec![
+                "Firefly/Season 04/Firefly - s04e03.en.sdh.srt".to_string(),
+                "Firefly/Season 04/Firefly - s04e03.en.srt".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn forced_track_is_the_much_shorter_sibling() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let files = vec![
+            write_tree(root, "Firefly/Season 04/Firefly.S04E03.mkv", b"x"),
+            write_tree(root, "Firefly/Season 04/Subs/Firefly.S04E03/2_English.srt", plain_srt(40).as_bytes()),
+            write_tree(root, "Firefly/Season 04/Subs/Firefly.S04E03/3_English.srt", plain_srt(584).as_bytes()),
+            write_tree(root, "Firefly/Season 04/Subs/Firefly.S04E03/4_English.srt", sdh_srt(560, 59).as_bytes()),
+        ];
+        let rows = analyze_files(root, &files);
+        let forced = row_ending(&rows, "2_English.srt");
+        let plain = row_ending(&rows, "3_English.srt");
+        let sdh = row_ending(&rows, "4_English.srt");
+        assert_eq!(forced.sub_tags, vec!["en".to_string(), "forced".to_string()]);
+        assert!(
+            forced.sub_reason.as_deref().is_some_and(|s| s.starts_with("forced: 40 cues")),
+            "{:?}",
+            forced.sub_reason
+        );
+        assert_eq!(plain.sub_tags, vec!["en"]);
+        assert_eq!(sdh.sub_tags, vec!["en".to_string(), "sdh".to_string()]);
+        let plan = build_plan(root, &rows, &Destination::default());
+        let mut got = dests(&plan, root);
+        got.sort();
+        assert_eq!(
+            got,
+            vec![
+                "Firefly/Season 04/Firefly - s04e03.en.forced.srt".to_string(),
+                "Firefly/Season 04/Firefly - s04e03.en.sdh.srt".to_string(),
+                "Firefly/Season 04/Firefly - s04e03.en.srt".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn content_stats_match_user_samples() {
+        let plain = crate::subtitle_content::analyze_subtitle_text(&plain_srt(584), "srt");
+        let sdh = crate::subtitle_content::analyze_subtitle_text(&sdh_srt(560, 59), "srt");
+        assert_eq!(plain, SubtitleContent { cues: 584, sdh_cues: 0 });
+        assert_eq!(sdh, SubtitleContent { cues: 619, sdh_cues: 59 });
+        assert!(!plain.is_sdh());
+        assert!(sdh.is_sdh());
+    }
+
+    #[test]
+    fn doubtful_rows_start_unticked_in_both_modes() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        write_tree(r, "Breaking Bad (2008)/Season 02/Breaking.Bad.S02E01.mkv", b"x");
+        write_tree(r, "Breaking Bad (2008)/Season 02/Breaking.Bad.S02E01.en.srt", plain_srt(20).as_bytes());
+        write_tree(r, "Downloads/Season 1/Lost.S01E04.mkv", b"x");
+        write_tree(r, "Downloads/Season 1/Lost.S01E04.en.srt", plain_srt(20).as_bytes());
+        // Full sort: a named movie is High; a vague clip is not.
+        write_tree(r, "Mix/Heat (1995).mkv", b"x");
+        write_tree(r, "Mix/clip.mkv", b"x");
+
+        let files = |root: &Path| {
+            let mut files = vec![];
+            let mut stack = vec![root.to_path_buf()];
+            while let Some(dir) = stack.pop() {
+                for e in std::fs::read_dir(&dir).unwrap() {
+                    let p = e.unwrap().path();
+                    if p.is_dir() {
+                        stack.push(p);
+                    } else {
+                        files.push(p);
+                    }
+                }
+            }
+            files.sort();
+            files
+        };
+
+        let rows = analyze_files_mode(r, &files(r), PlexMode::RenameOnly);
+        let high = row_ending(&rows, "Breaking.Bad.S02E01.mkv");
+        assert_eq!(high.analysis.confidence, Confidence::High);
+        assert!(high.include);
+        assert!(row_ending(&rows, "Breaking.Bad.S02E01.en.srt").include);
+        let doubtful = row_ending(&rows, "Lost.S01E04.mkv");
+        assert!(doubtful.analysis.confidence < Confidence::High);
+        assert!(!doubtful.include, "amber/red rows start unticked in Rename only");
+        assert!(!row_ending(&rows, "Lost.S01E04.en.srt").include, "subtitle follows the video");
+
+        let rows = analyze_files_mode(r, &files(r), PlexMode::FullSort);
+        let heat = row_ending(&rows, "Heat (1995).mkv");
+        assert_eq!(heat.analysis.confidence, Confidence::High);
+        assert!(heat.include, "High confidence stays ticked in Full sort");
+        let clip = row_ending(&rows, "clip.mkv");
+        assert!(clip.analysis.confidence < Confidence::High || clip.analysis.kind == Kind::Skip);
+        assert!(!clip.include, "doubtful rows start unticked in Full sort too");
+        let lost = row_ending(&rows, "Lost.S01E04.mkv");
+        // Full sort may still be High from the filename S01E04 + Season 1.
+        // The Downloads layout is the Rename-only doubt; in Full sort we
+        // only require that a clearly weak file (clip.mkv) starts unticked.
+        let _ = lost;
     }
 }

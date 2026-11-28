@@ -1,4 +1,4 @@
-# Organimizer 3.0.6 - user guide
+# Organimizer 3.0.7 - user guide
 
 > This guide is for the **3.0 branch** (`v3-organimizer`). 3.0 is still in
 > testing: it is not merged to `master` and has no GitHub release yet. The
@@ -10,7 +10,7 @@ screenshots. All screenshots were taken under Wine with sample folders
 (`D:\Photos`, `D:\TV Shows`, `D:\Movies`, `D:\Downloads`).
 
 Contents: [Organize tab](#organize-tab) |
-[Plex Media tab](#plex-media-tab) |
+[Movies & TV tab](#movies--tv-tab) |
 [Rename only](#rename-only-the-default) |
 [Full sort](#full-sort) |
 [Look up and type the title](#look-up-and-type-the-title) |
@@ -33,13 +33,16 @@ changes until you click **Apply** and confirm.
 
 ![Organize tab with a live preview](screenshots/organize-tab.png)
 
-## Plex Media tab
+## Movies & TV tab
+
+The Movies & TV tab names files the way Plex, Jellyfin, Emby and Kodi
+expect.
 
 1. **Source:** Browse, drop a folder, or pick one from **Recent**.
 2. **Mode:** **Rename only** (default) or **Full sort**.
 3. Click **Scan**, check the preview, then **Apply**.
 
-![Recent folders on the Plex tab](screenshots/plex-recent-dropdown.png)
+![Recent folders on the Movies & TV tab](screenshots/plex-recent-dropdown.png)
 
 ## Rename only (the default)
 
@@ -55,9 +58,11 @@ shows how many files and folders will change.
 
 ![Rename only with folder name fixes](screenshots/plex-rename-only.png)
 
-Rows whose folders do not look right are not guessed. Here
+Rows whose folders do not look right are not guessed. Amber and red
+rows start **unticked** (in Rename only and Full sort) so they are left
+alone until you type the name or tick them. Here
 `Downloads\Season 1\Episode 4.mkv` is not inside a show folder, so it is
-red and "not moved" until you type the show name (click the row to open
+red and unticked until you type the show name (click the row to open
 "Correct this file", or use Look up).
 
 ![A doubtful row and the Correct this file panel](screenshots/plex-doubtful-row.png)
@@ -105,7 +110,7 @@ folder) back.
 
 ## Help (F1)
 
-F1 opens `HELP.md` in Notepad. On the Plex tab, look for the "Plex tab"
+F1 opens `HELP.md` in Notepad. On the Movies & TV tab, look for the "Plex tab"
 chapter in the Contents line.
 
 ![HELP.md opened with F1](screenshots/help-f1-notepad.png)
@@ -121,4 +126,4 @@ chapter in the Contents line.
   `Interviews`, `Scenes`, `Shorts`, `Trailers`, `Other`.
 
 The complete rules, with links to Plex's own support articles, are in the
-"Plex tab" chapter of [HELP.md](../../dist/v3.0.6/HELP.md).
+"Plex tab" chapter of [HELP.md](../../dist/v3.0.7/HELP.md).

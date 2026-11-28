@@ -164,7 +164,7 @@ L.append("6. TMDB (THE MOVIE DATABASE)")
 L.append("-" * 72)
 L.append("""This product uses the TMDB API but is not endorsed or certified by TMDB.
 
-The optional title lookup on the Plex Media tab (off by default) uses the
+The optional title lookup on the Movies & TV tab (off by default) uses the
 TMDB API with the user's own free API key, under TMDB's API Terms of Use
 (https://www.themoviedb.org/api-terms-of-use). Movie and TV data shown
 from a lookup comes from TMDB, https://www.themoviedb.org.

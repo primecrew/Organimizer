@@ -1,4 +1,4 @@
-# Organimizer 3.0.6
+# Organimizer 3.0.7
 
 By PrimeCrew Software. Formerly **PhotoSorter** (2.x; the last PhotoSorter
 release is [v2.0.5](https://github.com/primecrew/organimizer/releases/tag/v2.0.5)).
@@ -10,10 +10,11 @@ with two tabs:
 - **Organize** – renames files with an ordered, ReNamer Pro-style rule list
   and then, optionally, moves them into date folders such as `March 2024`
   inside each file's own folder (the PhotoSorter pipeline).
-- **Plex Media** – analyzes movies, TV episodes, extras and subtitles and
-  names them the way Plex expects. **Rename only** (default) renames files
-  inside the folders they are already in; **Full sort** builds the Plex
-  folders, inside the chosen folder or in your library folders.
+- **Movies & TV** – analyzes movies, TV episodes, extras and subtitles and
+  names them the way Plex, Jellyfin, Emby and Kodi expect. **Rename only**
+  (default) renames files inside the folders they are already in; **Full sort**
+  builds the library folders, inside the chosen folder or in your library
+  folders.
 
 Everything is shown in a preview first, nothing is ever overwritten or
 deleted, and the last run can be undone.
@@ -34,11 +35,12 @@ deleted, and the last run can be undone.
   folder-name builder, an Advanced template field, and nested folders
   (`2024\03 March`). Dates come from filename, EXIF / video metadata,
   modified or created time, in a configurable priority order.
-- **Plex Media tab** (3.0): movie / episode / extra / subtitle detection
+- **Movies & TV tab** (3.0): movie / episode / extra / subtitle detection
   (`Title.2010.1080p…`, `S01E02`, `1x02`, Season folders, Specials,
   date-based shows, multi-episode files, editions, `-trailer` and extras
-  folders, `Subs` folders and language / forced / SDH tags, samples
-  skipped), Plex names such as `Heat (1995)\Heat (1995).mkv` and
+  folders, `Subs` folders and language / forced / SDH tags, including SDH
+  and forced detected from the subtitle text when the name has no flag,
+  samples skipped), names such as `Heat (1995)\Heat (1995).mkv` and
   `Show\Season 01\Show - s01e02 - Title.mkv`, a confidence per file
   (green / amber / red), and an editor for type, title, year, edition,
   season, episode, episode title and extra type.
@@ -65,22 +67,17 @@ deleted, and the last run can be undone.
   (no registry). PhotoSorter's `PhotoSorter.ini` is imported on first start
   and never modified.
 
-**Download:** `Organimizer-v3.0.6-win64.zip` (portable) or
-`Organimizer-v3.0.6-setup.exe` (installer: Start Menu › PrimeCrew Software ›
+**Download:** `Organimizer-v3.0.7-win64.zip` (portable) or
+`Organimizer-v3.0.7-setup.exe` (installer: Start Menu › PrimeCrew Software ›
 Organimizer, Add/Remove Programs "Organimizer"; it upgrades an installed
 PhotoSorter 2.x or Organimizer 3.0.0/3.0.1 and removes leftover program
 files, the old "PrimeCrew Organimizer" shortcut and a duplicate Add/Remove
 entry). Both contain README.txt, HELP.md, LICENSE, COPYRIGHT and
 THIRD-PARTY-NOTICES.txt.
 
-**Status:** the exe is not code-signed, so Windows SmartScreen will probably
-warn on first run (More info > Run anyway; compare the SHA-256 published with
-each release). It has been tested on Linux and under Wine only, not yet on a
-real Windows PC.
-
-End-user docs: `dist/v3.0.6/README.txt` and `dist/v3.0.6/HELP.md` (shipped
+End-user docs: `dist/v3.0.7/README.txt` and `dist/v3.0.7/HELP.md` (shipped
 as `README.txt` and `HELP.md`, together with `LICENSE`, `COPYRIGHT` and
-`dist/v3.0.6/THIRD-PARTY-NOTICES.txt`); older versions under `dist/v2.*`,
+`dist/v3.0.7/THIRD-PARTY-NOTICES.txt`); older versions under `dist/v2.*`,
 v1 docs: `dist/README.txt`. Version history: [CHANGELOG.md](CHANGELOG.md).
 User guide: [docs/v3/USER-GUIDE.md](docs/v3/USER-GUIDE.md).
 Test notes: `docs/v2/TEST-SUMMARY.md`, `docs/v3/TEST-SUMMARY.md`;
@@ -100,7 +97,7 @@ TMDB.
    date priority; Folder Blacklist…; Manage Favorites…; Open Settings / Undo
    Log Folder), Help (F1 → HELP.md, or README.txt if HELP.md is missing,
    via `ShellExecuteW`; About… with the TMDB attribution).
-   **Tabs** – Organize (steps 1–5 below) | Plex Media (source, destination,
+   **Tabs** – Organize (steps 1–5 below) | Movies & TV (source, destination,
    TMDB status; table with confidence dots; "Correct this file" panel;
    Apply / Undo bar).
 1. **Source & filter** – folder with the ☆/★ favorite toggle, include
@@ -221,7 +218,7 @@ optional desktop shortcut, Add/Remove Programs entry
 upgrade with the "Updating existing installation: … v<old> → v<new>"
 banner. An installed PhotoSorter 2.x (`...\Uninstall\PhotoSorter`) is
 detected as an upgrade ("PhotoSorter v2.0.5 → Organimizer
-v3.0.6"); after installing, setup removes the old PhotoSorter program
+v3.0.7"); after installing, setup removes the old PhotoSorter program
 files, shortcuts and uninstall entry (never settings, undo logs or user
 files). It writes `Organimizer.installed` next to the exe;
 `settings::choose_ini_path` then uses
@@ -232,7 +229,7 @@ THIRD-PARTY-NOTICES.txt from `cargo metadata`.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6.
+See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7.
 
 ## License
 

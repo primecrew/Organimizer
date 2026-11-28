@@ -1311,7 +1311,7 @@ impl App {
         if self.plex.rows.is_empty() {
             ui.add_space(30.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new("Plex Media").heading());
+                ui.label(RichText::new(organimizer::about::MOVIES_TV_TAB).heading());
                 ui.add_space(6.0);
                 let text = if let Some(rep) = &self.plex.report {
                     format!(
@@ -1576,7 +1576,11 @@ fn why_text(r: &plex::Row, rows: &[plex::Row]) -> (String, String) {
         let name = v.source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let tags =
             if r.sub_tags.is_empty() { String::new() } else { format!(" (language/flags: {})", r.sub_tags.join(".")) };
-        let t = format!("subtitle with the same name as {name} -> follows it{tags}");
+        let mut t = format!("subtitle with the same name as {name} -> follows it{tags}");
+        if let Some(reason) = &r.sub_reason {
+            t.push_str("; ");
+            t.push_str(reason);
+        }
         return (t.clone(), t);
     }
     let mut reasons = r.analysis.why.clone();

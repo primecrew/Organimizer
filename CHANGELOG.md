@@ -4,6 +4,22 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.0.7 – SDH/forced subtitle detection, Movies & TV tab (branch `v3-organimizer`, not released yet)
+- Subtitles that have no SDH / forced flag in the file name are read (first 2 MB;
+  UTF-8, UTF-16 or Windows-1252). A track is tagged `.sdh` when at least 10 cues
+  and 3% of all cues are sound descriptions (`[…]`, letter-starting `(…)`, or ♪).
+  A same-language sibling with under 25% of the longest track's cue count is
+  tagged `.forced`. Naming is then `.en`, `.en.sdh` or `.en.forced`; only if two
+  unmarked files of the same language still collide do they use `.en` / `.eng`.
+  The Why column shows the reason, for example `SDH: 59 sound cues`.
+- The **Plex Media** tab is renamed **Movies & TV**. Help says it works with
+  Plex, Jellyfin, Emby and Kodi (Plex-style names).
+- Medium and Low confidence (amber / red) rows start **unticked** in both
+  Rename only and Full sort; subtitles follow their video. Green (High)
+  stays ticked.
+- HELP.md: the user-guide link no longer says "with screenshots".
+- README.md: the SmartScreen warning paragraph is removed.
+
 ## 3.0.6 – Plex "Rename only" mode, Recent folders (branch `v3-organimizer`, not released yet)
 - Plex tab: new **Mode** choice at the top. **Rename only** is the default
   (most libraries already have the right folders): each video and subtitle
