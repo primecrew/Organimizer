@@ -23,6 +23,15 @@ Linux and under Wine only, not on a real Windows PC.
   stays ticked.
 - HELP.md: the user-guide link no longer says "with screenshots".
 - README.md: the SmartScreen warning paragraph is removed.
+- **Episode titles** checkbox on the Movies & TV tab (on by default, saved
+  in Organimizer.ini). On: new names are `Show (Year) - s01e03 - Title`
+  (title sanitized). Once TMDB confirms a show for any file, titles are
+  filled for every episode of that show from the season list (one request
+  per season, cached for the session). Off: episode titles are left out of
+  new names, including titles that were in the source file name. A failed
+  season fetch keeps the previous name and notes it in Why. Subtitles
+  follow the video. Rename only and Full sort. Preview first; Apply / Undo
+  unchanged.
 
 ## 3.0.6 – Plex "Rename only" mode, Recent folders (branch `v3-organimizer`, not released yet)
 - Plex tab: new **Mode** choice at the top. **Rename only** is the default

@@ -172,7 +172,11 @@ pub fn groups(rows: &[Row]) -> Vec<Group> {
     }
     out.retain(|g| !(g.main.is_empty() && g.episodes.is_empty() && g.extras.is_empty()));
     out.sort_by(|a, b| {
-        (a.kind == GroupKind::Show, plex::norm(&a.title), a.season).cmp(&(b.kind == GroupKind::Show, plex::norm(&b.title), b.season))
+        (a.kind == GroupKind::Show, plex::norm(&a.title), a.season).cmp(&(
+            b.kind == GroupKind::Show,
+            plex::norm(&b.title),
+            b.season,
+        ))
     });
     out
 }
@@ -181,7 +185,6 @@ pub fn groups(rows: &[Row]) -> Vec<Group> {
 pub fn group_of(groups: &[Group], row: usize) -> Option<usize> {
     groups.iter().position(|g| g.rows().any(|r| r == row))
 }
-
 
 /// A group's lookup confidence is "high" only when at least one
 /// title-bearing file (the movie, or an episode) was recognized with
@@ -407,7 +410,8 @@ impl MatchSet {
         for &i in &group.extras {
             pairs.push(Pair { row: i, target: None, include: true });
         }
-        let mut m = MatchSet { kind: GroupKind::Movie, tmdb_id: d.id, title: d.title.clone(), year: d.year, targets, pairs };
+        let mut m =
+            MatchSet { kind: GroupKind::Movie, tmdb_id: d.id, title: d.title.clone(), year: d.year, targets, pairs };
         m.auto_match_videos(rows);
         m
     }
@@ -422,9 +426,9 @@ impl MatchSet {
             .iter()
             .map(|&i| {
                 let a = &rows[i].analysis;
-                let t = targets.iter().position(|t| {
-                    matches!(t, Target::Episode(e) if Some(e.season) == a.season && Some(e.episode) == a.episode)
-                });
+                let t = targets.iter().position(
+                    |t| matches!(t, Target::Episode(e) if Some(e.season) == a.season && Some(e.episode) == a.episode),
+                );
                 Pair { row: i, target: t, include: true }
             })
             .chain(group.extras.iter().map(|&i| Pair { row: i, target: None, include: true }))
@@ -504,7 +508,10 @@ impl MatchSet {
     /// Ticked rows that have a TMDB entry, plus ticked extras (they get the
     /// confirmed movie / show name even without an entry).
     pub fn applied_count(&self, rows: &[Row]) -> usize {
-        self.pairs.iter().filter(|p| p.include && (p.target.is_some() || rows[p.row].analysis.kind == Kind::Extra)).count()
+        self.pairs
+            .iter()
+            .filter(|p| p.include && (p.target.is_some() || rows[p.row].analysis.kind == Kind::Extra))
+            .count()
     }
 
     /// TMDB episodes no file is paired with ("missing" episodes).
@@ -525,7 +532,9 @@ pub fn apply(rows: &mut [Row], m: &MatchSet, tag: bool) -> Vec<usize> {
         let a = &mut r.analysis;
         let target = p.target.and_then(|t| m.targets.get(t));
         match (a.kind, target) {
-            (Kind::Movie, Some(Target::Movie { .. })) | (Kind::Episode, Some(Target::Episode(_))) | (Kind::Extra, _) => {}
+            (Kind::Movie, Some(Target::Movie { .. }))
+            | (Kind::Episode, Some(Target::Episode(_)))
+            | (Kind::Extra, _) => {}
             (Kind::Movie, Some(Target::Video { name: n, kind })) => {
                 // a second main file paired with a TMDB video: it is an extra
                 a.kind = Kind::Extra;
@@ -539,7 +548,9 @@ pub fn apply(rows: &mut [Row], m: &MatchSet, tag: bool) -> Vec<usize> {
         a.year = m.year;
         a.tmdb_id = tag.then_some(m.tmdb_id);
         a.from_tmdb = true;
-        a.notes.retain(|n| !n.starts_with("No year") && !n.starts_with("Title and year taken") && !n.starts_with("Show name"));
+        a.notes.retain(|n| {
+            !n.starts_with("No year") && !n.starts_with("Title and year taken") && !n.starts_with("Show name")
+        });
         a.why.retain(|w| !w.starts_with("Confirmed on TMDB"));
         match target {
             Some(Target::Episode(e)) => {
@@ -573,6 +584,91 @@ pub fn apply(rows: &mut [Row], m: &MatchSet, tag: bool) -> Vec<usize> {
     changed
 }
 
+/// Whether this episode row is the confirmed show: same TMDB id, same
+/// normalised title, or a show folder named after the show.
+pub fn episode_belongs_to_show(r: &Row, title: &str, year: Option<u16>, tmdb_id: Option<u64>) -> bool {
+    if r.analysis.kind != Kind::Episode || r.subtitle_of.is_some() {
+        return false;
+    }
+    if let (Some(id), Some(rid)) = (tmdb_id, r.analysis.tmdb_id) {
+        if id == rid {
+            return true;
+        }
+    }
+    if plex::norm(&r.analysis.title) == plex::norm(title) {
+        return true;
+    }
+    let folder = plex::show_folder(&r.source);
+    let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let (ft, fy, _) = plex::parse_title_folder(&name);
+    !ft.is_empty() && plex::norm(&ft) == plex::norm(title) && (year.is_none() || fy.is_none() || fy == year)
+}
+
+/// Season numbers of episodes in `rows` that belong to this show.
+pub fn needed_episode_seasons(rows: &[Row], title: &str, year: Option<u16>, tmdb_id: Option<u64>) -> Vec<u32> {
+    let mut seasons: Vec<u32> = rows
+        .iter()
+        .filter(|r| episode_belongs_to_show(r, title, year, tmdb_id))
+        .filter_map(|r| r.analysis.season)
+        .collect();
+    seasons.sort_unstable();
+    seasons.dedup();
+    seasons
+}
+
+/// Fill episode titles from already-fetched TMDB season lists. On a failed
+/// season fetch, existing titles are kept and a Why note is added.
+/// Returns the rows that were updated.
+pub fn fill_episode_titles(
+    rows: &mut [Row],
+    title: &str,
+    year: Option<u16>,
+    tmdb_id: Option<u64>,
+    seasons: &[(u32, Result<Vec<Episode>, String>)],
+) -> Vec<usize> {
+    let mut changed = vec![];
+    for (i, r) in rows.iter_mut().enumerate() {
+        if !episode_belongs_to_show(r, title, year, tmdb_id) {
+            continue;
+        }
+        let Some(sn) = r.analysis.season else { continue };
+        let Some(en) = r.analysis.episode else { continue };
+        let Some((_, data)) = seasons.iter().find(|(s, _)| *s == sn) else { continue };
+        match data {
+            Ok(eps) => {
+                let Some(ep) = eps.iter().find(|e| e.episode == en) else { continue };
+                if ep.name.trim().is_empty() {
+                    continue;
+                }
+                let mut name = ep.name.clone();
+                if let Some(end) = r.analysis.episode_end.filter(|end| *end > en)
+                    && let Some(ep2) = eps.iter().find(|e| e.episode == end)
+                    && !ep2.name.trim().is_empty()
+                    && ep2.name != ep.name
+                {
+                    name = format!("{} / {}", ep.name, ep2.name);
+                }
+                let name = plex::safe_component(&name);
+                if name.is_empty() {
+                    continue;
+                }
+                r.analysis.episode_title = Some(name.clone());
+                r.analysis.why.retain(|w| {
+                    !w.starts_with("Episode title from TMDB season") && !w.starts_with("Episode title not added")
+                });
+                r.analysis.because(format!("Episode title from TMDB season {sn:02}: \"{name}\""));
+                changed.push(i);
+            }
+            Err(err) => {
+                r.analysis.why.retain(|w| !w.starts_with("Episode title not added"));
+                r.analysis.because(format!("Episode title not added: could not read TMDB season {sn:02} ({err})"));
+                changed.push(i);
+            }
+        }
+    }
+    changed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -580,7 +676,8 @@ mod tests {
     use std::path::PathBuf;
 
     fn fixture(name: &str) -> String {
-        std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tmdb").join(name)).unwrap()
+        std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tmdb").join(name))
+            .unwrap()
     }
 
     fn scan(files: &[&str]) -> Vec<Row> {
@@ -655,7 +752,10 @@ mod tests {
         let d = tmdb::parse_movie_details(&fixture("movie_348.json")).unwrap();
         assert_eq!((d.title.as_str(), d.year, d.runtime), ("Alien", Some(1979), Some(117)));
         assert_eq!(d.videos.len(), 4);
-        assert_eq!(d.videos[1], Video { name: "The Beast Within: The Making of Alien".into(), kind: "Behind the Scenes".into() });
+        assert_eq!(
+            d.videos[1],
+            Video { name: "The Beast Within: The Making of Alien".into(), kind: "Behind the Scenes".into() }
+        );
         let t = tmdb::parse_tv_details(&fixture("tv_63639.json")).unwrap();
         assert_eq!(t.seasons, vec![(0, 2), (1, 10), (2, 13), (3, 13)]);
         let s = tmdb::parse_season(&fixture("tv_63639_season_2.json")).unwrap();
@@ -694,13 +794,15 @@ mod tests {
         let e1 = &rows[m.pairs[0].row];
         assert_eq!(rel(e1), "The Expanse (2015) {tmdb-63639}/Season 02/The Expanse (2015) - s02e01 - Safe.mkv");
         assert!(e1.analysis.from_tmdb && e1.analysis.confidence == Confidence::High);
-        assert!(e1.analysis.why_text().contains("Confirmed on TMDB: The Expanse (2015) (TMDB id 63639), s02e01 \"Safe\""));
-        assert_eq!(rel(&rows[m.pairs[2].row]), "The Expanse (2015) {tmdb-63639}/Season 02/The Expanse (2015) - s02e05 - Home.mkv");
-        assert!(!rows[m.pairs[1].row].analysis.from_tmdb, "unticked rows are not touched");
-        assert_eq!(
-            rel(&rows[m.pairs[3].row]),
-            "The Expanse (2015) {tmdb-63639}/Featurettes/Inside the Expanse.mkv"
+        assert!(
+            e1.analysis.why_text().contains("Confirmed on TMDB: The Expanse (2015) (TMDB id 63639), s02e01 \"Safe\"")
         );
+        assert_eq!(
+            rel(&rows[m.pairs[2].row]),
+            "The Expanse (2015) {tmdb-63639}/Season 02/The Expanse (2015) - s02e05 - Home.mkv"
+        );
+        assert!(!rows[m.pairs[1].row].analysis.from_tmdb, "unticked rows are not touched");
+        assert_eq!(rel(&rows[m.pairs[3].row]), "The Expanse (2015) {tmdb-63639}/Featurettes/Inside the Expanse.mkv");
     }
 
     #[test]
@@ -713,7 +815,8 @@ mod tests {
         // both main files are paired with the movie: one is an edition
         assert_eq!(m.pairs[0].target, Some(0));
         assert_eq!(m.pairs[1].target, Some(0));
-        let featurette = m.pairs.iter().find(|p| rows[p.row].source.to_string_lossy().contains("Beast Within")).unwrap();
+        let featurette =
+            m.pairs.iter().find(|p| rows[p.row].source.to_string_lossy().contains("Beast Within")).unwrap();
         assert!(matches!(&m.targets[featurette.target.unwrap()], Target::Video { kind: ExtraKind::Featurettes, .. }));
         let making = m.pairs.iter().find(|p| rows[p.row].source.to_string_lossy().contains("making of")).unwrap();
         // "Making of" and the TMDB "The Beast Within: The Making of Alien" (same type)
@@ -809,16 +912,101 @@ mod tests {
         let g = groups(&rows);
         let key = override_key(&rows, &g[0]);
         assert!(key.ends_with("/lib") || key == "/lib", "{key}");
-        let before: Vec<_> = rows.iter().map(|r| (r.source.clone(), r.analysis.title.clone(), r.analysis.from_tmdb, r.analysis.confidence)).collect();
+        let before: Vec<_> = rows
+            .iter()
+            .map(|r| (r.source.clone(), r.analysis.title.clone(), r.analysis.from_tmdb, r.analysis.confidence))
+            .collect();
         let mut saved = SessionOverrides::default();
         assert!(saved.get(&key).is_none());
         // cancel: do not call remember, and do not call apply, so names stay put
         assert!(saved.get(&key).is_none());
-        let after: Vec<_> = rows.iter().map(|r| (r.source.clone(), r.analysis.title.clone(), r.analysis.from_tmdb, r.analysis.confidence)).collect();
+        let after: Vec<_> = rows
+            .iter()
+            .map(|r| (r.source.clone(), r.analysis.title.clone(), r.analysis.from_tmdb, r.analysis.confidence))
+            .collect();
         assert_eq!(before, after, "cancel must leave the preview unchanged");
         saved.remember(key.clone(), manual_query("Alien", "1979", SearchKind::Movie).unwrap());
         assert_eq!(saved.get(&key).unwrap().title, "Alien");
         // a later look-up of the same folder reuses it
         assert_eq!(saved.get(&override_key(&rows, &g[0])).unwrap().year, Some(1979));
+    }
+
+    #[test]
+    fn fill_episode_titles_covers_the_whole_show() {
+        let mut rows = expanse_rows();
+        let s2 = tmdb::parse_season(&fixture("tv_63639_season_2.json")).unwrap();
+        let s3 = tmdb::parse_season(&fixture("tv_63639_season_3.json")).unwrap();
+        assert_eq!(needed_episode_seasons(&rows, "The Expanse", Some(2015), Some(63639)), vec![2, 3]);
+        let changed = fill_episode_titles(
+            &mut rows,
+            "The Expanse",
+            Some(2015),
+            Some(63639),
+            &[(2, Ok(s2.clone())), (3, Ok(s3.clone()))],
+        );
+        assert!(changed.len() >= 4, "season 2 episodes + season 3: {changed:?}");
+        let title_of =
+            |end: &str| rows.iter().find(|r| r.source.ends_with(end)).unwrap().analysis.episode_title.clone();
+        assert_eq!(title_of("Expanse - 2x01 - Safe.mkv").as_deref(), Some("Safe"));
+        assert_eq!(title_of("The Expanse S2 E2.mkv").as_deref(), Some("Doors & Corners"));
+        assert_eq!(title_of("The.Expanse.S02E05.mkv").as_deref(), Some("Home"));
+        assert_eq!(title_of("The Expanse S03E01.mkv").as_deref(), Some("Fight or Flight"));
+        let e2 = rows.iter().find(|r| r.source.ends_with("The Expanse S2 E2.mkv")).unwrap();
+        assert!(e2.analysis.why_text().contains("Episode title from TMDB season 02"));
+        assert!(e2.analysis.why_text().contains("Doors & Corners"));
+        let rel = |end: &str| {
+            let r = rows.iter().find(|r| r.source.ends_with(end)).unwrap();
+            plex::relative_path(&r.analysis, ".mkv").unwrap().to_string_lossy().replace('\\', "/")
+        };
+        let s3name = rel("The Expanse S03E01.mkv");
+        assert!(s3name.ends_with("The Expanse - s03e01 - Fight or Flight.mkv"), "{s3name}");
+        let had = title_of("The Expanse S2 E2.mkv");
+        let n = fill_episode_titles(
+            &mut rows,
+            "The Expanse",
+            Some(2015),
+            Some(63639),
+            &[(2, Err("rate limit reached (429)".into()))],
+        );
+        assert!(!n.is_empty());
+        let after =
+            rows.iter().find(|r| r.source.ends_with("The Expanse S2 E2.mkv")).unwrap().analysis.episode_title.clone();
+        assert_eq!(after, had, "failure keeps the previous title");
+        let e2 = rows.iter().find(|r| r.source.ends_with("The Expanse S2 E2.mkv")).unwrap();
+        assert!(e2.analysis.why_text().contains("Episode title not added"));
+        assert!(e2.analysis.why_text().contains("rate limit reached (429)"));
+        let mut mix = expanse_rows();
+        mix.extend(scan(&["TV/Firefly/Season 1/Firefly.S01E01.mkv"]));
+        fill_episode_titles(&mut mix, "The Expanse", Some(2015), Some(63639), &[(2, Ok(s2)), (3, Ok(s3))]);
+        let ff = mix.iter().find(|r| r.source.ends_with("Firefly.S01E01.mkv")).unwrap();
+        assert!(ff.analysis.episode_title.is_none() || !ff.analysis.why_text().contains("Episode title from TMDB"));
+    }
+
+    #[test]
+    fn names_drop_episode_titles_when_the_option_is_off() {
+        let mut rows = expanse_rows();
+        let s2 = tmdb::parse_season(&fixture("tv_63639_season_2.json")).unwrap();
+        fill_episode_titles(&mut rows, "The Expanse", Some(2015), Some(63639), &[(2, Ok(s2))]);
+        let root = PathBuf::from("/lib");
+        let on = plex::build_plan(&root, &rows, &plex::Destination::default());
+        let off =
+            plex::build_plan_opts(&root, &rows, &plex::Destination::default(), plex::PlexMode::FullSort, &[], false);
+        let dest = |p: &crate::plan::Plan, end: &str| {
+            p.items
+                .iter()
+                .find(|i| i.source.ends_with(end))
+                .map(|i| i.dest_path.to_string_lossy().replace('\\', "/"))
+                .unwrap()
+        };
+        let e1_on = dest(&on, "Expanse - 2x01 - Safe.mkv");
+        let e1_off = dest(&off, "Expanse - 2x01 - Safe.mkv");
+        assert!(e1_on.ends_with("The Expanse - s02e01 - Safe.mkv"), "{e1_on}");
+        assert!(e1_off.ends_with("The Expanse - s02e01.mkv") && !e1_off.contains(" - Safe."), "{e1_off}");
+        let sub_on = dest(&on, "The.Expanse.S02E05.en.srt");
+        let sub_off = dest(&off, "The.Expanse.S02E05.en.srt");
+        assert!(sub_on.ends_with("The Expanse - s02e05 - Home.en.srt"), "{sub_on}");
+        assert!(sub_off.ends_with("The Expanse - s02e05.en.srt") && !sub_off.contains(" - Home."), "{sub_off}");
+        let parsed_off = dest(&off, "Expanse - 2x01 - Safe.mkv");
+        assert!(!parsed_off.contains(" - Safe."), "{parsed_off}");
     }
 }

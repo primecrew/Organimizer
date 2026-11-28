@@ -40,7 +40,12 @@ expect.
 
 1. **Source:** Browse, drop a folder, or pick one from **Recent**.
 2. **Mode:** **Rename only** (default) or **Full sort**.
-3. Click **Scan**, check the preview, then **Apply**.
+3. **Episode titles** (on by default): new names include the episode name,
+   `The Expanse (2015) - s01e03 - Remember the Cant`. Once TMDB has
+   confirmed the show, titles are filled for every episode in the scan
+   (and in the same show folder) from the season list. Turn it off to
+   drop episode titles from new names, even if they were in the file name.
+4. Click **Scan**, check the preview, then **Apply**.
 
 ![Recent folders on the Movies & TV tab](screenshots/plex-recent-dropdown.png)
 
@@ -91,7 +96,9 @@ If you change the mode after a scan, click **Rescan**.
 ## Look up and type the title
 
 With your own free TMDB key (Tools > Options > TMDB), **Look up** confirms
-titles. When Organimizer is not sure (Medium or Low), or TMDB finds
+titles. When **Episode titles** is on, confirming one episode of a show
+fills titles for the other episodes of that show (each season is fetched
+once). When Organimizer is not sure (Medium or Low), or TMDB finds
 nothing, it asks you to type the name and an optional 4-digit year first.
 
 ![Type the name prompt](screenshots/plex-type-the-title.png)

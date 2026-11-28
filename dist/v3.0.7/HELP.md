@@ -49,6 +49,12 @@ Troubleshooting | Keyboard shortcuts | About and license
    In Full sort, **Destination:** *Inside source folder* builds the Plex
    folders inside the scanned folder; *Library folders* moves movies into
    your Movies library folder and episodes into your TV shows folder.
+   **Episode titles** (on by default, saved in Organimizer.ini): new names
+   include the episode name, for example
+   `The Expanse (2015) - s01e03 - Remember the Cant`. Once a show is
+   confirmed on TMDB, titles are filled for every episode of that show
+   from the season list (one request per season). Turn it off to leave
+   episode titles out of new names, even if they were in the file name.
 4. **Check the proposals.** Every video gets a type (Movie, TV episode,
    Extra, Skip) and a new name or location, for example
    `Heat (1995)\Heat (1995).mkv` or
@@ -598,6 +604,12 @@ to do.
    leave it as it is.
 4. Click **OK - use these names**. The names go into the preview, marked
    **TMDB** in the Match column, with "Confirmed on TMDB" in the Why column.
+   If **Episode titles** is on, Organimizer also fills episode titles for
+   the other episodes of that show (every season in the scan, and the
+   same show folder) from the TMDB season list. Each season is fetched
+   once and remembered until you close the app. If a season cannot be
+   read (rate limit, offline), those files keep their current names and
+   Why notes the failure.
    Nothing is moved yet: check the list and click **Apply** as usual
    (never overwrites, **Undo last run** puts everything back).
 

@@ -156,6 +156,12 @@ MOVIES & TV TAB
                  episodes to your TV shows folder (empty field = the
                  scanned folder). Blacklisted or missing folders block
                  Apply with a message. Changing the mode needs a Rescan.
+  Episode titles Checkbox (on by default, saved in Organimizer.ini). On:
+                 new names include the episode title, e.g.
+                 Show (2015) - s01e03 - Title. A TMDB confirm of one
+                 episode fills titles for the rest of that show (one
+                 request per season, cached this session). Off: new names
+                 have no episode title, even if the file name had one.
   TMDB           Shows whether the optional TMDB lookup is on (see TMDB).
   What you have  One line per movie (with its extras and subtitles) or TV
                  season, e.g. "Looks like: Alien (1979) - 1 movie, 3
@@ -489,6 +495,10 @@ CHANGES IN 3.0.7
     subtitles follow their video.
   * HELP.md: the user-guide link no longer says "with screenshots".
     The SmartScreen warning paragraph was removed from README.md.
+  * Episode titles checkbox on the Movies & TV tab (on by default). On:
+    names are Show (Year) - s01e03 - Title; a TMDB confirm of one
+    episode fills titles for the rest of that show. Off: titles are
+    left out of new names.
 
 CHANGES IN 3.0.6
   * Plex tab: new Mode choice. Rename only (the default) renames each

@@ -44,6 +44,10 @@ deleted, and the last run can be undone.
   `Show\Season 01\Show - s01e02 - Title.mkv`, a confidence per file
   (green / amber / red), and an editor for type, title, year, edition,
   season, episode, episode title and extra type.
+- **Episode titles** (Movies & TV tab, on by default): new names are
+  `Show (Year) - s01e03 - Title`. A TMDB confirm of one episode fills
+  titles for the rest of that show from the season list. Turn the
+  checkbox off to drop episode titles from new names.
 - **Optional TMDB lookup** (off by default): with your own free TMDB key
   (stored only in your INI) Organimizer lists TMDB matches for you to
   confirm; offline otherwise. HTTPS via `ureq` + `rustls`. HELP.md explains

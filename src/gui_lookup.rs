@@ -125,7 +125,8 @@ fn rows_signature(rows: &[plex::Row]) -> u64 {
     rows.len().hash(&mut h);
     for r in rows {
         let a = &r.analysis;
-        (a.kind as u8, &a.title, a.year, a.season, a.episode, a.extra_of_show, r.subtitle_of, a.edition.as_deref()).hash(&mut h);
+        (a.kind as u8, &a.title, a.year, a.season, a.episode, a.extra_of_show, r.subtitle_of, a.edition.as_deref())
+            .hash(&mut h);
     }
     h.finish()
 }
@@ -143,7 +144,9 @@ fn decode_jpeg(bytes: &[u8]) -> Option<egui::ColorImage> {
         return None;
     }
     let rgba: Vec<u8> = match info.pixel_format {
-        jpeg_decoder::PixelFormat::RGB24 => px.as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
+        jpeg_decoder::PixelFormat::RGB24 => {
+            px.as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect()
+        }
         jpeg_decoder::PixelFormat::L8 => px.iter().flat_map(|&l| [l, l, l, 255]).collect(),
         _ => return None,
     };
@@ -188,7 +191,11 @@ impl App {
                 }
                 Msg::Poster { path, result } => {
                     let p = match result.ok().and_then(|b| decode_jpeg(&b)) {
-                        Some(img) => Poster::Ready(ctx.load_texture(format!("tmdb-poster{path}"), img, egui::TextureOptions::LINEAR)),
+                        Some(img) => Poster::Ready(ctx.load_texture(
+                            format!("tmdb-poster{path}"),
+                            img,
+                            egui::TextureOptions::LINEAR,
+                        )),
                         None => Poster::Failed,
                     };
                     self.lookup.posters.insert(path, p);
@@ -354,28 +361,41 @@ impl App {
             .id_salt("lookup-groups")
             .default_open(true)
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().id_salt("lookup-groups-scroll").max_height(self.s.font_size * 7.5).show(ui, |ui| {
-                    for g in &self.lookup.groups {
-                        ui.horizontal(|ui| {
-                            let resp = ui.add_enabled(ready, egui::Button::new("Look up").small()).on_hover_text(hint);
-                            let resp = if ready { resp } else { resp.on_disabled_hover_text(NO_KEY_HINT) };
-                            if resp.clicked() {
-                                open = Some(g.clone());
-                            }
-                            let confirmed = g.rows().all(|i| self.plex.rows.get(i).is_some_and(|r| r.analysis.from_tmdb || r.subtitle_of.is_some()));
-                            ui.label(g.summary());
-                            if confirmed {
-                                ui.label(RichText::new("✔ from TMDB").color(green()).small());
-                            }
-                        });
-                    }
-                });
+                egui::ScrollArea::vertical().id_salt("lookup-groups-scroll").max_height(self.s.font_size * 7.5).show(
+                    ui,
+                    |ui| {
+                        for g in &self.lookup.groups {
+                            ui.horizontal(|ui| {
+                                let resp =
+                                    ui.add_enabled(ready, egui::Button::new("Look up").small()).on_hover_text(hint);
+                                let resp = if ready { resp } else { resp.on_disabled_hover_text(NO_KEY_HINT) };
+                                if resp.clicked() {
+                                    open = Some(g.clone());
+                                }
+                                let confirmed = g.rows().all(|i| {
+                                    self.plex
+                                        .rows
+                                        .get(i)
+                                        .is_some_and(|r| r.analysis.from_tmdb || r.subtitle_of.is_some())
+                                });
+                                ui.label(g.summary());
+                                if confirmed {
+                                    ui.label(RichText::new("✔ from TMDB").color(green()).small());
+                                }
+                            });
+                        }
+                    },
+                );
                 ui.horizontal(|ui| {
                     let sel = self.plex.selected.and_then(|i| lookup::group_of(&self.lookup.groups, i));
                     let resp = ui
                         .add_enabled(ready && sel.is_some(), egui::Button::new("Look up the selected file").small())
                         .on_hover_text("Looks up the title of the file selected in the table");
-                    let resp = if ready { resp.on_disabled_hover_text("Select a file in the table first") } else { resp.on_disabled_hover_text(NO_KEY_HINT) };
+                    let resp = if ready {
+                        resp.on_disabled_hover_text("Select a file in the table first")
+                    } else {
+                        resp.on_disabled_hover_text(NO_KEY_HINT)
+                    };
                     if resp.clicked()
                         && let Some(g) = sel
                     {
@@ -766,11 +786,38 @@ impl App {
                     plex::name_with_year(&set.title, set.year)
                 );
                 self.plex.status = self.lookup.status.clone();
+                if set.kind == GroupKind::Show {
+                    let id = set.tmdb_id;
+                    let title = set.title.clone();
+                    let year = set.year;
+                    let lang = self.s.plex.tmdb_language.clone();
+                    let season_eps: Vec<tmdb::Episode> = set
+                        .targets
+                        .iter()
+                        .filter_map(|t| match t {
+                            Target::Episode(e) => Some(e.clone()),
+                            _ => None,
+                        })
+                        .collect();
+                    if let Some(sn) = season_eps.first().map(|e| e.season) {
+                        self.plex.season_cache.insert((id, sn, lang), Ok(season_eps));
+                    }
+                    self.plex_remember_show(id, title.clone(), year);
+                    self.plex_request_episode_titles(ctx, id, title, year);
+                }
             }
         } else if back {
             let (kind, group) = (m.kind, m.group.clone());
             let query = m.chosen.title.clone();
-            self.lookup.picker = Some(Picker { group, kind, query, year: String::new(), results: None, ticket: 0, empty_prompted: false });
+            self.lookup.picker = Some(Picker {
+                group,
+                kind,
+                query,
+                year: String::new(),
+                results: None,
+                ticket: 0,
+                empty_prompted: false,
+            });
             self.lookup_search(ctx);
         } else if !close && !modal.should_close() {
             self.lookup.matcher = Some(m);

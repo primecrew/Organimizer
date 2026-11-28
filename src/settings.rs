@@ -59,6 +59,10 @@ pub struct PlexSettings {
     pub tmdb_language: String,
     /// Add "{tmdb-ID}" to the folder name of titles confirmed on TMDB.
     pub tmdb_id_tag: bool,
+    /// 3.0.7: include episode titles in new names (`Show (Year) - s01e03 - Title`).
+    /// On by default. A TMDB confirm of one episode fills titles for the
+    /// rest of that show from the season list.
+    pub episode_titles: bool,
     /// 3.0.6: true = "Rename only" (rename files where they are, nothing
     /// moves); false = "Full sort" (build the Plex folders).
     pub rename_only: bool,
@@ -78,6 +82,7 @@ impl Default for PlexSettings {
             tmdb_key: String::new(),
             tmdb_language: DEFAULT_TMDB_LANGUAGE.into(),
             tmdb_id_tag: true,
+            episode_titles: true,
             rename_only: true,
             recent: Vec::new(),
         }
@@ -503,6 +508,9 @@ impl Settings {
         if let Some(v) = pget("tmdb_id_folder_tag").and_then(parse_bool) {
             p.tmdb_id_tag = v;
         }
+        if let Some(v) = pget("episode_titles").and_then(parse_bool) {
+            p.episode_titles = v;
+        }
         if let Some(v) = pget("tmdb_language").filter(|v| !v.trim().is_empty() && v.len() <= 10) {
             p.tmdb_language = v.trim().to_string();
         }
@@ -917,6 +925,12 @@ tmdb_language = {tmdb_language}
 ; Add {{tmdb-ID}} to the folder of titles confirmed on TMDB (Plex then
 ; skips its own guess). Default: true
 tmdb_id_folder_tag = {tmdb_id_tag}
+; Include episode titles in new names (Show (Year) - s01e03 - Title).
+; When on, a TMDB confirm of one episode fills titles for the rest of
+; that show from the season list (one request per season, cached).
+; Off: new names have no episode title, even if the file name had one.
+; Default: true
+episode_titles = {episode_titles}
 ; full_sort = build Show (Year)\Season NN and Movie (Year) folders;
 ; rename_only = rename files where they are (nothing moves; folder name
 ; fixes are offered unticked). Default: rename_only
@@ -986,6 +1000,7 @@ mode = {plex_mode}
             tmdb_key = one(self.plex.tmdb_key.trim()),
             tmdb_language = one(&self.plex.tmdb_language),
             tmdb_id_tag = self.plex.tmdb_id_tag,
+            episode_titles = self.plex.episode_titles,
             plex_mode = if self.plex.rename_only { "rename_only" } else { "full_sort" },
             plex_recent = recent_ini(&self.plex.recent),
             recent_general = recent_ini(&self.recent_folders),
@@ -1845,6 +1860,7 @@ mod tests {
         assert_eq!(s.file_types, TypeGroup::Media);
         assert!(!s.blacklist_custom && !s.blacklist.entries.is_empty());
         assert!(!s.plex.tmdb_enabled && s.plex.tmdb_key.is_empty() && s.plex.in_place);
+        assert!(s.plex.episode_titles, "episode titles are on by default");
         s.file_types = TypeGroup::Custom;
         s.custom_extensions = "psd, blend".into();
         s.blacklist = Blacklist { entries: vec!["D:\\Keep".into(), "*:\\Temp".into()] };
@@ -1861,6 +1877,7 @@ mod tests {
             tmdb_key: "0123456789abcdef0123456789abcdef".into(),
             tmdb_language: "de-DE".into(),
             tmdb_id_tag: false,
+            episode_titles: false,
             rename_only: true,
             recent: vec!["D:\\Downloads".into(), "E:\\TV\\Lost".into()],
         };
@@ -1872,6 +1889,9 @@ mod tests {
         let d = Settings::default().to_ini();
         assert!(!d.contains("block1 ="));
         assert_eq!(Settings::from_ini(&d), Settings::default());
+        let stripped: String =
+            d.lines().filter(|l| !l.trim_start().starts_with("episode_titles")).collect::<Vec<_>>().join("\r\n");
+        assert!(Settings::from_ini(&stripped).plex.episode_titles);
         // a custom but empty blacklist stays empty
         let mut e = Settings::default();
         e.blacklist = Blacklist { entries: vec![] };

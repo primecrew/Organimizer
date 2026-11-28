@@ -8,6 +8,7 @@ use organimizer::favorites::{self, Favorites};
 use organimizer::plex::{self, Confidence, ExtraKind, Kind, PlexMode};
 use organimizer::settings::push_recent;
 use organimizer::tmdb;
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mode {
@@ -35,9 +36,12 @@ pub(super) enum PlexMsg {
         kind: tmdb::SearchKind,
         result: Result<Vec<tmdb::Match>, String>,
     },
-    EpisodeName {
-        row: usize,
-        result: Result<Option<String>, String>,
+    SeasonTitles {
+        tmdb_id: u64,
+        title: String,
+        year: Option<u16>,
+        language: String,
+        results: Vec<(u32, Result<Vec<tmdb::Episode>, String>)>,
     },
 }
 
@@ -105,6 +109,11 @@ pub(super) struct PlexState {
     pub scanned_mode: PlexMode,
     /// 3.0.6: Rename only folder-name fixes (separate rows, unticked).
     pub fixes: Vec<plex::FolderFix>,
+    /// In-session TMDB season episode lists, keyed by (show id, season, language).
+    pub season_cache: HashMap<(u64, u32, String), Result<Vec<tmdb::Episode>, String>>,
+    /// Shows confirmed on TMDB this session, so episode titles can be filled
+    /// later (checkbox turned on, or another season of the same show).
+    pub confirmed_shows: Vec<(u64, String, Option<u16>)>,
 }
 
 impl PlexState {
@@ -795,7 +804,14 @@ impl App {
         } else {
             self.plex.fixes.clear();
         }
-        self.plex.plan = Some(plex::build_plan_mode(&root, &self.plex.rows, &self.plex_dest(), mode, &self.plex.fixes));
+        self.plex.plan = Some(plex::build_plan_opts(
+            &root,
+            &self.plex.rows,
+            &self.plex_dest(),
+            mode,
+            &self.plex.fixes,
+            self.s.plex.episode_titles,
+        ));
     }
 
     pub(super) fn plex_poll(&mut self) {
@@ -867,17 +883,29 @@ impl App {
                     }
                     finished = true;
                 }
-                PlexMsg::EpisodeName { row, result } => {
-                    match result {
-                        Ok(Some(name)) => {
-                            if let Some(r) = self.plex.rows.get_mut(row) {
-                                r.analysis.episode_title = Some(plex::safe_component(&name));
-                            }
-                            self.plex.status = format!("Episode title from TMDB: {name}");
-                            self.plex.plan_dirty = true;
-                        }
-                        Ok(None) => self.plex.status = "TMDB has no title for this episode.".into(),
-                        Err(e) => self.plex.status = format!("TMDB episode lookup failed: {e}"),
+                PlexMsg::SeasonTitles { tmdb_id, title, year, language, results } => {
+                    for (s, data) in &results {
+                        self.plex.season_cache.insert((tmdb_id, *s, language.clone()), data.clone());
+                    }
+                    if self.s.plex.episode_titles {
+                        let n = organimizer::lookup::fill_episode_titles(
+                            &mut self.plex.rows,
+                            &title,
+                            year,
+                            Some(tmdb_id),
+                            &results,
+                        )
+                        .len();
+                        let failed = results.iter().filter(|(_, r)| r.is_err()).count();
+                        self.plex.status = if failed > 0 {
+                            format!(
+                                "Episode titles updated for {n} files; {failed} TMDB season{} could not be read (see Why).",
+                                if failed == 1 { "" } else { "s" }
+                            )
+                        } else {
+                            format!("Episode titles from TMDB filled for {n} files.")
+                        };
+                        self.plex.plan_dirty = true;
                     }
                     finished = true;
                 }
@@ -954,6 +982,81 @@ impl App {
     }
 
     #[allow(unused_variables)]
+    pub(crate) fn plex_remember_show(&mut self, tmdb_id: u64, title: String, year: Option<u16>) {
+        if !self.plex.confirmed_shows.iter().any(|(id, t, _)| *id == tmdb_id && plex::norm(t) == plex::norm(&title)) {
+            self.plex.confirmed_shows.push((tmdb_id, title, year));
+        }
+    }
+
+    /// Fetch each needed TMDB season once (cached this session) and fill
+    /// episode titles for the whole show.
+    pub(crate) fn plex_request_episode_titles(
+        &mut self,
+        ctx: &egui::Context,
+        tmdb_id: u64,
+        title: String,
+        year: Option<u16>,
+    ) {
+        if !self.s.plex.episode_titles {
+            self.plex.plan_dirty = true;
+            return;
+        }
+        let seasons = organimizer::lookup::needed_episode_seasons(&self.plex.rows, &title, year, Some(tmdb_id));
+        let lang = self.s.plex.tmdb_language.clone();
+        let mut ready = Vec::new();
+        let mut missing = Vec::new();
+        for s in seasons {
+            if let Some(cached) = self.plex.season_cache.get(&(tmdb_id, s, lang.clone())) {
+                ready.push((s, cached.clone()));
+            } else {
+                missing.push(s);
+            }
+        }
+        if !ready.is_empty() {
+            organimizer::lookup::fill_episode_titles(&mut self.plex.rows, &title, year, Some(tmdb_id), &ready);
+            self.plex.plan_dirty = true;
+        }
+        if missing.is_empty() {
+            return;
+        }
+        let Some(auth) = self.tmdb_auth() else { return };
+        if self.plex.busy() {
+            return;
+        }
+        self.plex.status = format!(
+            "Fetching episode titles from TMDB ({} season{})…",
+            missing.len(),
+            if missing.len() == 1 { "" } else { "s" }
+        );
+        #[cfg(feature = "net")]
+        {
+            self.plex.worker = Some(spawn_plex(ctx, PlexJob::Lookup, move |tx, cancel, _ctx| {
+                let mut results = Vec::new();
+                for s in missing {
+                    if cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    results.push((s, tmdb::season(tmdb_id, s, &lang, &auth)));
+                }
+                let _ = tx.send(PlexMsg::SeasonTitles { tmdb_id, title, year, language: lang, results });
+            }));
+        }
+        #[cfg(not(feature = "net"))]
+        {
+            let _ = ctx;
+        }
+    }
+
+    fn plex_fill_titles_for_confirmed_shows(&mut self, ctx: &egui::Context) {
+        let shows = self.plex.confirmed_shows.clone();
+        for (id, title, year) in shows {
+            if self.plex.busy() {
+                break;
+            }
+            self.plex_request_episode_titles(ctx, id, title, year);
+        }
+    }
+
     fn plex_lookup(&mut self, ctx: &egui::Context, row: usize) {
         let Some(auth) = self.tmdb_auth() else { return };
         let Some(r) = self.plex.rows.get(row) else { return };
@@ -979,21 +1082,6 @@ impl App {
         #[cfg(not(feature = "net"))]
         {
             self.plex.status = "This build has no network support (TMDB lookups unavailable).".into();
-        }
-    }
-
-    #[allow(unused_variables)]
-    fn plex_episode_lookup(&mut self, ctx: &egui::Context, row: usize, tv_id: u64) {
-        let Some(auth) = self.tmdb_auth() else { return };
-        let Some(r) = self.plex.rows.get(row) else { return };
-        let (Some(s), Some(e)) = (r.analysis.season, r.analysis.episode) else { return };
-        let lang = self.s.plex.tmdb_language.clone();
-        #[cfg(feature = "net")]
-        {
-            self.plex.worker = Some(spawn_plex(ctx, PlexJob::Lookup, move |tx, _c, _ctx| {
-                let result = tmdb::episode_name(tv_id, s, e, &lang, &auth);
-                let _ = tx.send(PlexMsg::EpisodeName { row, result });
-            }));
         }
     }
 
@@ -1023,8 +1111,9 @@ impl App {
         self.plex.status =
             format!("Using TMDB: {}{} for {n} files.", m.title, m.year.map(|y| format!(" ({y})")).unwrap_or_default());
         let r = &self.plex.rows[row];
-        if kind == tmdb::SearchKind::Tv && r.analysis.kind == Kind::Episode && r.analysis.episode.is_some() {
-            self.plex_episode_lookup(ctx, row, m.id);
+        if kind == tmdb::SearchKind::Tv && r.analysis.kind == Kind::Episode {
+            self.plex_remember_show(m.id, title.clone(), m.year);
+            self.plex_request_episode_titles(ctx, m.id, title, m.year);
         }
     }
 }
@@ -1148,6 +1237,20 @@ impl App {
                     ui.label(RichText::new(hint).weak());
                     if self.plex.root.is_some() && self.plex.scanned_mode != self.plex_mode() {
                         ui.label(RichText::new("Mode changed: click Rescan").color(amber()).strong());
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.add_space(fs * 1.2);
+                    let before = self.s.plex.episode_titles;
+                    ui.checkbox(&mut self.s.plex.episode_titles, "Episode titles").on_hover_text(
+                        "Add the episode name after the number, e.g. Show (2015) - s01e03 - Episode Title.                          When TMDB has confirmed the show, titles are filled for every episode of that show                          (one request per season). Off: new names have no episode title, even if the file name had one.",
+                    );
+                    if before != self.s.plex.episode_titles {
+                        self.save_settings();
+                        if self.s.plex.episode_titles {
+                            self.plex_fill_titles_for_confirmed_shows(ctx);
+                        }
+                        self.plex_rebuild_plan();
                     }
                 });
                 if !self.s.plex.rename_only {

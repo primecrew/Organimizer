@@ -1616,6 +1616,17 @@ fn unit_dir(p: &Path) -> PathBuf {
     d
 }
 
+/// The show (or movie) folder a file sits in: the parent of a `Season NN`
+/// folder, otherwise the file's own folder (disc roots unwrapped).
+pub fn show_folder(path: &Path) -> PathBuf {
+    let parent = unit_dir(path);
+    if season_of_dir(&name_of(&parent)).is_some() {
+        parent.parent().map(Path::to_path_buf).unwrap_or(parent)
+    } else {
+        parent
+    }
+}
+
 fn size_label(n: u64) -> String {
     if n >= 1 << 30 {
         format!("{:.1} GB", n as f64 / (1u64 << 30) as f64)
@@ -2248,7 +2259,22 @@ pub fn build_plan(root: &Path, rows: &[Row], dest: &Destination) -> Plan {
 /// folder (`dest` is ignored) and the ticked `fixes` are added after all
 /// file items, deepest folder first, so file names are computed with the
 /// folder names as they are now and the folders are renamed last.
+/// Episode titles are included in new names (the default).
 pub fn build_plan_mode(root: &Path, rows: &[Row], dest: &Destination, mode: PlexMode, fixes: &[FolderFix]) -> Plan {
+    build_plan_opts(root, rows, dest, mode, fixes, true)
+}
+
+/// [`build_plan_mode`] with control over episode titles in new names.
+/// When `episode_titles` is false, titles are omitted even if they were
+/// parsed from the file name or filled from TMDB.
+pub fn build_plan_opts(
+    root: &Path,
+    rows: &[Row],
+    dest: &Destination,
+    mode: PlexMode,
+    fixes: &[FolderFix],
+    episode_titles: bool,
+) -> Plan {
     let rename_only = mode == PlexMode::RenameOnly;
     let mut reserved: HashSet<String> = HashSet::new();
     let key = |p: &Path| p.to_string_lossy().to_lowercase();
@@ -2276,11 +2302,19 @@ pub fn build_plan_mode(root: &Path, rows: &[Row], dest: &Destination, mode: Plex
             warnings: vec![],
             is_dir: false,
         };
+        let naming = if episode_titles || r.analysis.episode_title.is_none() {
+            None
+        } else {
+            let mut a = r.analysis.clone();
+            a.episode_title = None;
+            Some(a)
+        };
+        let analysis = naming.as_ref().unwrap_or(&r.analysis);
         let (lib_root, rel) = match r.subtitle_of {
             None if rename_only => {
-                (current_dir.clone(), rename_only_name(&r.analysis, ext, &current_dir).map(PathBuf::from))
+                (current_dir.clone(), rename_only_name(analysis, ext, &current_dir).map(PathBuf::from))
             }
-            None => (dest.root_for(library_of(&r.analysis), root), relative_path(&r.analysis, ext)),
+            None => (dest.root_for(library_of(analysis), root), relative_path(analysis, ext)),
             Some(v) => match video_final.get(&v) {
                 Some((_, vp)) if rename_only => {
                     // a subtitle stays in its own folder, named after its video
