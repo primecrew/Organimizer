@@ -25,7 +25,7 @@
 //! 8. 3.0: [`filetypes`] (type groups + files that are never touched),
 //!    [`blacklist`] (system folders that cannot be chosen or scanned),
 //!    [`favorites`], [`plex`] (movie / TV recognition and the Plex layout)
-//!    [`tmdb`] (optional online lookup) and [`update`] (GitHub update check).
+//!    [`tmdb`] (optional online lookup), [`steam`] (game screenshots) and [`update`] (GitHub update check).
 
 pub mod about;
 pub mod blacklist;
@@ -43,6 +43,7 @@ pub mod rename;
 pub mod scan;
 pub mod session;
 pub mod settings;
+pub mod steam;
 pub mod subtitle_content;
 pub mod template;
 pub mod tmdb;

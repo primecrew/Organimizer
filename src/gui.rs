@@ -12,12 +12,14 @@
 //! Presets (Load, Save current, Manage Presets), Favorites, Tools (Options,
 //! Folder Blacklist, open the settings / undo-log folder), Help.
 //!
-//! 3.0: two top-level tabs, Organize (the 2.x pipeline) and Movies & TV
-//! (see `gui_v3.rs`).
+//! 3.0: top-level tabs, Organize (the 2.x pipeline) and Movies & TV
+//! (see `gui_v3.rs`); 3.1.0 adds Game Screenshots (`gui_games.rs`).
 
 #[path = "gui_v3.rs"]
 mod v3;
 // TMDB lookup windows (Plex tab); self-contained, see the module docs
+#[path = "gui_games.rs"]
+mod games;
 #[path = "gui_lookup.rs"]
 mod lookup_ui;
 use v3::Mode;
@@ -325,9 +327,10 @@ pub struct App {
     icon_tex: egui::TextureHandle,
     /// Automatic height of the steps 1–3 panel, decided on the first frame.
     setup_default_h: Option<f32>,
-    /// 3.0: Organize or Movies & TV tab.
+    /// 3.0: Organize, Movies & TV, or (3.1.0) Game Screenshots tab.
     mode: Mode,
     plex: v3::PlexState,
+    games: games::GameState,
     lookup: lookup_ui::LookupState,
     blacklist_editor: Option<v3::BlacklistDraft>,
     favorites_editor: Option<v3::FavoritesDraft>,
@@ -417,8 +420,13 @@ impl App {
             applied_font: 0.0,
             icon_tex: cc.egui_ctx.load_texture("app-icon", icon_image(), egui::TextureOptions::LINEAR),
             setup_default_h: None,
-            mode: if s.mode == "plex" { Mode::Plex } else { Mode::Organize },
+            mode: match s.mode.as_str() {
+                "plex" => Mode::Plex,
+                "games" => Mode::Games,
+                _ => Mode::Organize,
+            },
             plex: v3::PlexState::default(),
+            games: games::GameState::default(),
             lookup: lookup_ui::LookupState::default(),
             blacklist_editor: None,
             favorites_editor: None,
@@ -603,6 +611,11 @@ impl App {
     }
 
     fn undo_log_for_root(&mut self) -> Option<PathBuf> {
+        match self.mode {
+            Mode::Plex => return self.plex_undo_log(),
+            Mode::Games => return self.games_undo_log(),
+            Mode::Organize => {}
+        }
         let key = self.s.folder_trimmed().to_string();
         if self.undo_cache.0 != key {
             let root = self.root();
@@ -1586,12 +1599,13 @@ impl eframe::App for App {
         self.apply_style(&ctx);
         self.poll_worker();
         self.plex_poll();
+        self.games_poll(&ctx);
         self.lookup_poll(&ctx);
         self.poll_update(&ctx);
         if self.mode == Mode::Organize {
             self.drive_live_preview(&ctx);
         }
-        if self.busy() || self.plex.busy() || self.update_rx.is_some() {
+        if self.busy() || self.plex.busy() || self.games.busy() || self.update_rx.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
 
@@ -1606,6 +1620,7 @@ impl eframe::App for App {
             match self.mode {
                 Mode::Organize => self.set_folder(p),
                 Mode::Plex => self.plex_set_source(p),
+                Mode::Games => self.games_set_source(p),
             }
         }
         let hovering = ctx.input(|i| !i.raw.hovered_files.is_empty());
@@ -1622,6 +1637,7 @@ impl eframe::App for App {
                 egui::CentralPanel::default_margins().show(ui, |ui| self.central(ui));
             }
             Mode::Plex => self.plex_ui(ui, &ctx),
+            Mode::Games => self.games_ui(ui, &ctx),
         }
 
         if hovering {
@@ -1642,6 +1658,7 @@ impl eframe::App for App {
 
         self.confirm_dialogs(&ctx);
         self.plex_dialogs(&ctx);
+        self.games_dialogs(&ctx);
         self.lookup_windows(&ctx);
         self.blacklist_window(&ctx);
         self.favorites_window(&ctx);
@@ -1718,7 +1735,7 @@ impl App {
     }
 
     fn locked(&self) -> bool {
-        matches!(self.busy_kind(), Some(JobKind::Apply | JobKind::Undo)) || self.plex.moving()
+        matches!(self.busy_kind(), Some(JobKind::Apply | JobKind::Undo)) || self.plex.moving() || self.games.moving()
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
@@ -1886,6 +1903,14 @@ impl App {
                         self.open_guide_page("movies-and-tv");
                     }
                     if ui
+                        .button("Game Screenshots…")
+                        .on_hover_text("Opens the user guide at the Game Screenshots chapter (Steam names, folders, cache)")
+                        .clicked()
+                    {
+                        ui.close();
+                        self.open_guide_page("game-screenshots");
+                    }
+                    if ui
                         .button("Check for updates…")
                         .on_hover_text("Ask GitHub whether a newer Organimizer is available. Nothing is installed until you choose Update now.")
                         .clicked()
@@ -1903,6 +1928,17 @@ impl App {
     }
 
     fn browse_folder(&mut self) {
+        match self.mode {
+            Mode::Plex => {
+                self.plex_browse();
+                return;
+            }
+            Mode::Games => {
+                self.games_browse();
+                return;
+            }
+            Mode::Organize => {}
+        }
         let mut dlg = rfd::FileDialog::new().set_title("Choose a folder with photos / videos");
         let cur = self.root();
         if cur.is_dir() {
@@ -1915,7 +1951,15 @@ impl App {
 
     fn request_undo(&mut self, p: PathBuf) {
         match ops::read_log(&p) {
-            Ok(l) => self.confirm = Some(Confirm::Undo { moves: l.moves.len(), started: l.started, log: p }),
+            Ok(l) => match self.mode {
+                Mode::Plex => {
+                    self.plex.confirm = Some(v3::PlexConfirm::Undo { moves: l.moves.len(), started: l.started, log: p })
+                }
+                Mode::Games => self.games_request_undo(p, l.moves.len(), l.started),
+                Mode::Organize => {
+                    self.confirm = Some(Confirm::Undo { moves: l.moves.len(), started: l.started, log: p })
+                }
+            },
             Err(e) => self.status = format!("Cannot read undo log: {e}"),
         }
     }
@@ -2020,6 +2064,7 @@ impl App {
         self.preset_name.clear();
         self.editing_preset = None;
         self.invalidate_undo_cache();
+        self.games_reset();
         self.status = "New project — choose a folder. No files were changed.".into();
     }
 
@@ -2118,6 +2163,7 @@ impl App {
             }
             ui.horizontal(|ui| {
                 let plex = self.mode == Mode::Plex && self.plex.busy();
+                let games = self.mode == Mode::Games && self.games.busy();
                 if plex {
                     ui.add(egui::Spinner::new());
                     let (t, f) = &self.plex.progress;
@@ -2125,6 +2171,12 @@ impl App {
                     ui.add(
                         egui::Label::new(if t.is_empty() { self.plex.status.as_str() } else { t.as_str() }).truncate(),
                     );
+                } else if games {
+                    ui.add(egui::Spinner::new());
+                    let (t, f) = &self.games.progress;
+                    ui.add(egui::ProgressBar::new(*f).desired_width(220.0).show_percentage().animate(true));
+                    let msg = if t.is_empty() { self.games.status.as_str() } else { t.as_str() };
+                    ui.add(egui::Label::new(msg).truncate());
                 } else if self.busy() && self.mode == Mode::Organize {
                     ui.add(egui::Spinner::new());
                     ui.add(egui::ProgressBar::new(self.progress).desired_width(220.0).show_percentage().animate(true));
@@ -2282,7 +2334,7 @@ impl App {
         Filter::for_group(self.s.file_types, &self.s.extensions, &self.s.custom_extensions)
     }
 
-    /// Top-level tabs: Organize | Movies & TV.
+    /// Top-level tabs: Organize | Movies & TV | Game Screenshots.
     fn mode_bar(&mut self, ui: &mut egui::Ui) {
         let locked = self.locked();
         egui::Panel::top("mode").show(ui, |ui| {
@@ -2296,6 +2348,11 @@ impl App {
                         about::MOVIES_TV_TAB,
                         "Analyze movies and TV episodes and name them the way Plex, Jellyfin, Emby and Kodi expect",
                     ),
+                    (
+                        Mode::Games,
+                        about::GAME_SCREENSHOTS_TAB,
+                        "Rename Steam screenshots with the game name, date and a per-game number",
+                    ),
                 ] {
                     let sel = self.mode == m;
                     let text = RichText::new(label).size(fs * 1.1).strong();
@@ -2303,7 +2360,11 @@ impl App {
                     let r = ui.add_enabled(!locked || sel, egui::Button::selectable(sel, text)).on_hover_text(tip);
                     if r.clicked() && !sel {
                         self.mode = m;
-                        self.s.mode = if m == Mode::Plex { "plex".into() } else { "organize".into() };
+                        self.s.mode = match m {
+                            Mode::Plex => "plex".into(),
+                            Mode::Games => "games".into(),
+                            Mode::Organize => "organize".into(),
+                        };
                         self.status = match m {
                             Mode::Plex if self.plex.status.is_empty() => {
                                 format!(
@@ -2312,6 +2373,13 @@ impl App {
                                 )
                             }
                             Mode::Plex => self.plex.status.clone(),
+                            Mode::Games if self.games.status.is_empty() => {
+                                format!(
+                                    "{}: choose the folder with your Steam screenshots and click Scan.",
+                                    about::GAME_SCREENSHOTS_TAB
+                                )
+                            }
+                            Mode::Games => self.games.status.clone(),
                             Mode::Organize => {
                                 "Organize: the preview updates live; nothing changes until you click Apply.".into()
                             }
@@ -3417,8 +3485,12 @@ impl App {
                         self.s.last_update_check = update::today_local();
                         self.save_settings();
                     }
+                    let checking = self.status.starts_with("Checking for updates");
                     match result {
                         Ok(CheckOutcome::UpToDate { current, latest }) => {
+                            if checking {
+                                self.status = "You're up to date.".into();
+                            }
                             if self.update_manual {
                                 let extra = match latest {
                                     Some(v) if v != current => format!(" The latest published release is v{v}."),
@@ -3434,11 +3506,17 @@ impl App {
                             }
                         }
                         Ok(CheckOutcome::Available(rel)) => {
+                            if checking {
+                                self.status = format!("Organimizer {} is available.", rel.version);
+                            }
                             let kind =
                                 settings::exe_dir().map(|d| update::install_kind(&d)).unwrap_or(InstallKind::Portable);
                             self.dialog = Some(Dialog::UpdateAvailable { release: rel, kind });
                         }
                         Err(e) => {
+                            if checking {
+                                self.status = "Could not check for updates.".into();
+                            }
                             if self.update_manual {
                                 self.dialog =
                                     Some(Dialog::Message { title: "Could not check for updates".into(), text: e });

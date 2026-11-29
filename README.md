@@ -1,11 +1,11 @@
-# Organimizer 3.0.9
+# Organimizer 3.1.0
 
 By PrimeCrew Software. Formerly **PhotoSorter** (2.x; the last PhotoSorter
 release is [v2.0.5](https://github.com/primecrew/Organimizer/releases/tag/v2.0.5)).
 
 Organimizer is a Windows 10/11 desktop app (Rust + eframe/egui). It ships as a
 portable zip (one exe you can run from any folder) and an optional installer,
-with two tabs:
+with three tabs:
 
 - **Organize** – renames files with an ordered, ReNamer Pro-style rule list
   and then, optionally, moves them into date folders such as `March 2024`
@@ -15,12 +15,18 @@ with two tabs:
   (default) renames files inside the folders they are already in; **Full sort**
   builds the library folders, inside the chosen folder or in your library
   folders.
+- **Game Screenshots** (3.1.0) – finds Steam screenshot names
+  (`270880_20261121133319_1.png`), looks up the game on Steam's public store
+  listing (no API key; results cached in `steam-games.json` beside the INI),
+  and renames them to `GameName yyyymmdd nnn.ext`, with optional Game / Year /
+  Month folders. A name you type is saved and never looked up again.
 
 Everything is shown in a preview first, nothing is ever overwritten or
 deleted, and the last run can be undone.
 
-> **Branch note:** Organimizer 3.0 lives on the `v3-organimizer` branch and
-> is not merged to `master` (`master` remains PhotoSorter v2.0.5).
+> **Branch note:** Development continues on `v3-organimizer`. As of 3.0.9,
+> `master` matches that branch. 3.1.0 is committed on `v3-organimizer` only
+> and is not released yet (no official build or GitHub release until you say).
 >
 > **User guide:** [docs/v3/USER-GUIDE.md](docs/v3/USER-GUIDE.md)
 
@@ -47,6 +53,14 @@ deleted, and the last run can be undone.
   `Show (Year) - s01e03 - Title`. A TMDB confirm of one episode fills
   titles for the rest of that show from the season list. Turn the
   checkbox off to drop episode titles from new names.
+- **Game Screenshots tab** (3.1.0): detects Steam screenshot file names,
+  looks up the game on Steam's public store listing (politely, in the
+  background, no key), and proposes `GameName yyyymmdd nnn.ext`. Names are
+  cached in `steam-games.json` beside Organimizer.ini (the cache wins; you
+  can edit it). Amber rows need a name; a name you type is saved. Folder
+  options: Game (on by default), optional Year and Month (`Month YYYY`).
+  Rename only keeps files where they are. Same preview / confirm / undo
+  safety as the other tabs. Organimizer is not affiliated with Valve.
 - **Optional TMDB lookup** (off by default): with your own free TMDB key
   (stored only in your INI) Organimizer lists TMDB matches for you to
   confirm; offline otherwise. HTTPS via `ureq` + `rustls`. The packaged user guide explains
@@ -77,7 +91,7 @@ deleted, and the last run can be undone.
   (no registry). PhotoSorter's `PhotoSorter.ini` is imported on first start
   and never modified.
 
-**Download:** `Organimizer-v3.0.9-win64.zip` (portable) or
+**Download (latest published release, 3.0.9):** `Organimizer-v3.0.9-win64.zip` (portable) or
 `Organimizer-v3.0.9-setup.exe` (installer: Start Menu › PrimeCrew Software ›
 Organimizer, Add/Remove Programs "Organimizer"; it upgrades an installed
 PhotoSorter 2.x or Organimizer 3.0.0/3.0.1 and removes leftover program
@@ -239,7 +253,7 @@ THIRD-PARTY-NOTICES.txt from `cargo metadata`.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9.
+See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.1.0.
 
 ## License
 

@@ -1,9 +1,10 @@
 # Organimizer user guide
 
-Organimizer is a Windows app from PrimeCrew Software (formerly PhotoSorter). It has two tabs.
+Organimizer is a Windows app from PrimeCrew Software (formerly PhotoSorter). It has three tabs.
 
 - **Organize** renames files with an ordered list of rules and can sort them into date folders such as `March 2024`.
 - **Movies & TV** organizes movies and TV episodes into the folder layout Plex, Jellyfin, Emby and Kodi expect.
+- **Game Screenshots** renames Steam screenshots with the game name, date and a per-game number, with optional Game / Year / Month folders.
 
 You always check a preview first. Nothing changes on disk until you click **Apply** and confirm. **Undo last run** puts everything back.
 
@@ -11,19 +12,20 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 
 ## Contents
 
-1. [Getting started](getting-started.md): install or unzip, the two tabs, your first run
+1. [Getting started](getting-started.md): install or unzip, the three tabs, your first run
 2. [Organize](organize.md): choose a folder, file types, date folders, preview, Apply and Undo
 3. [Rename rules](rules.md): the rule list, every rule type, order, and worked examples
 4. [Presets](presets.md): save and load rule chains and folder options, and what “Loads” means
 5. [Movies & TV](movies-and-tv.md): Rename only or Full sort, naming, folder fixes, Episode titles, subtitles, amber and red rows, Apply and Undo
 6. [Looking up titles on TMDB](lookup.md): the optional online lookup, and how to get a free API key
-7. [Options, safety and shortcuts](options.md): appearance, updates, file types, portable or installed, what is never overwritten, keyboard shortcuts
+7. [Game Screenshots](game-screenshots.md): Steam screenshot names, game-name cache, numbering, folders, Apply and Undo
+8. [Options, safety and shortcuts](options.md): appearance, updates, file types, portable or installed, what is never overwritten, keyboard shortcuts
 
 ## Opening this guide from the app
 
 **Help › User Guide** (or **F1**) opens this guide. The installer and the portable zip include a copy in the `docs` folder next to the program, so it works offline. Without that copy, the app opens the [online guide on GitHub](https://github.com/primecrew/Organimizer/blob/v3-organimizer/docs/v3/USER-GUIDE.md).
 
-**Help › Movies & TV naming…** opens the [Movies & TV](movies-and-tv.md) chapter. The TMDB link in Options opens [Getting a TMDB API key](lookup.md#getting-a-tmdb-api-key).
+**Help › Movies & TV naming…** opens the [Movies & TV](movies-and-tv.md) chapter. **Help › Game Screenshots…** opens the [Game Screenshots](game-screenshots.md) chapter. The TMDB link in Options opens [Getting a TMDB API key](lookup.md#getting-a-tmdb-api-key).
 
 ![The Help menu open, with User Guide (F1) at the top, then Movies & TV naming, Check for updates, and About Organimizer.](images/help-menu.png)
 

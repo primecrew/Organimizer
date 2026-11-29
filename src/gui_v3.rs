@@ -14,6 +14,7 @@ use std::collections::HashMap;
 pub(super) enum Mode {
     Organize,
     Plex,
+    Games,
 }
 
 pub(super) enum PlexMsg {
@@ -146,7 +147,7 @@ pub(super) struct FavoritesDraft {
 }
 
 /// Colored dot + text (the font has no reliable "●" glyph).
-fn dot_label(ui: &mut egui::Ui, color: Color32, text: impl Into<String>) -> egui::Response {
+pub(super) fn dot_label(ui: &mut egui::Ui, color: Color32, text: impl Into<String>) -> egui::Response {
     let d = ui.text_style_height(&TextStyle::Body) * 0.55;
     let (r, _) = ui.allocate_exact_size(Vec2::splat(d), egui::Sense::hover());
     ui.painter().circle_filled(r.center(), d * 0.45, color);
@@ -186,7 +187,7 @@ pub(super) fn recent_menu(ui: &mut egui::Ui, recent: &[String]) -> Option<String
 }
 
 /// "Movies\Heat (1995)\Heat (1995).mkv" style text for a plan item.
-fn dest_text(it: &plan::PlanItem, base: &Path) -> String {
+pub(super) fn dest_text(it: &plan::PlanItem, base: &Path) -> String {
     match it.dest_path.strip_prefix(base) {
         Ok(r) => r.display().to_string(),
         Err(_) => it.dest_path.display().to_string(),
@@ -273,6 +274,7 @@ impl App {
                 push_recent(&mut self.s.plex.recent, &self.s.plex.source);
                 self.plex.status = format!("Selected {} - click Scan.", p.display());
             }
+            Mode::Games => self.games_set_source(&p),
         }
     }
 
@@ -282,6 +284,7 @@ impl App {
             let cur = match self.mode {
                 Mode::Organize => self.s.folder_trimmed().to_string(),
                 Mode::Plex => self.s.plex.source.trim().to_string(),
+                Mode::Games => self.s.games.source.trim().to_string(),
             };
             let is_fav = self.s.favorites.contains(&cur);
             let label =

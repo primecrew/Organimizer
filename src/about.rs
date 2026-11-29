@@ -16,9 +16,10 @@ pub const PUBLISHER: &str = "PrimeCrew Software";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Visible name of the movies / TV tab (3.0.7; was "Plex Media").
 pub const MOVIES_TV_TAB: &str = "Movies & TV";
+/// Visible name of the Steam screenshots tab (3.1.0).
+pub const GAME_SCREENSHOTS_TAB: &str = "Game Screenshots";
 /// One-line description (About, version resource Comments).
-pub const DESCRIPTION: &str =
-    "Rename and sort files into date folders, and organize movies and TV shows for Plex, Jellyfin, and Emby";
+pub const DESCRIPTION: &str = "Rename and sort files into date folders, organize movies and TV shows for Plex, Jellyfin, and Emby, and rename Steam game screenshots";
 /// Short distribution note (docs / tests); Help > About uses a shorter line.
 pub const DISTRIBUTION_NOTE: &str = "Portable zip or installer. The portable copy keeps Organimizer.ini \
 next to the exe; an installed copy keeps it in %APPDATA%\\PrimeCrew Software\\Organimizer. The exe \
@@ -30,7 +31,7 @@ pub const ABOUT_NOTE: &str = "The exe is not code-signed, so Windows SmartScreen
 /// License line (About); the full text ships as LICENSE beside the exe.
 pub const LICENSE_LINE: &str = "Licensed under GPL v3";
 
-/// "Organimizer 3.0.9".
+/// "Organimizer 3.1.0".
 pub fn title_with_version() -> String {
     format!("{PRODUCT} {VERSION}")
 }
@@ -51,9 +52,10 @@ mod tests {
         assert_eq!(SHORT_NAME, "Organimizer");
         assert_eq!(PREV_PRODUCT, "PrimeCrew Organimizer");
         assert_eq!(PUBLISHER, "PrimeCrew Software");
-        assert_eq!(VERSION, "3.0.9");
-        assert_eq!(title_with_version(), "Organimizer 3.0.9");
+        assert_eq!(VERSION, "3.1.0");
+        assert_eq!(title_with_version(), "Organimizer 3.1.0");
         assert_eq!(MOVIES_TV_TAB, "Movies & TV");
+        assert_eq!(GAME_SCREENSHOTS_TAB, "Game Screenshots");
         assert!(copyright().contains("PrimeCrew Software"));
         // build.rs writes the version resource from literals; keep them in sync
         let build = include_str!("../build.rs");

@@ -89,6 +89,45 @@ impl Default for PlexSettings {
     }
 }
 
+/// Game Screenshots tab settings (`[Games]`, 3.1.0).
+#[derive(Debug, Clone, PartialEq)]
+pub struct GameSettings {
+    /// Folder with Steam screenshots.
+    pub source: String,
+    pub include_subfolders: bool,
+    /// true = rename files where they are (no new folders);
+    /// false = optional Game / Year / Month folders.
+    pub rename_only: bool,
+    /// true = organize inside the source folder; false = move into `dest`.
+    pub in_place: bool,
+    /// Destination folder when `in_place` is false.
+    pub dest: String,
+    /// A folder named after the game (on by default).
+    pub game_folder: bool,
+    /// A `YYYY` folder (optional).
+    pub year_folder: bool,
+    /// A `Month YYYY` folder, same wording as the Organize tab (optional).
+    pub month_folder: bool,
+    /// Last folders used on the Game Screenshots tab, most recent first (max 4).
+    pub recent: Vec<String>,
+}
+
+impl Default for GameSettings {
+    fn default() -> Self {
+        GameSettings {
+            source: String::new(),
+            include_subfolders: true,
+            rename_only: false,
+            in_place: true,
+            dest: String::new(),
+            game_folder: true,
+            year_folder: false,
+            month_folder: false,
+            recent: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Theme {
     Dark,
@@ -156,7 +195,9 @@ pub struct Settings {
     pub blacklist_custom: bool,
     pub favorites: Favorites,
     pub plex: PlexSettings,
-    /// Last top-level tab: "organize" or "plex".
+    /// Game Screenshots tab (`[Games]`, 3.1.0).
+    pub games: GameSettings,
+    /// Last top-level tab: "organize", "plex" or "games".
     pub mode: String,
     /// 3.0.6: last folders used on the Organize tab, most recent first
     /// (max 4). The source box itself starts blank on every launch.
@@ -192,6 +233,7 @@ impl Default for Settings {
             blacklist_custom: false,
             favorites: Favorites::default(),
             plex: PlexSettings::default(),
+            games: GameSettings::default(),
             mode: "organize".into(),
             recent_folders: Vec::new(),
             check_for_updates: true,
@@ -526,7 +568,34 @@ impl Settings {
         }
         p.recent = recent_from(d.get("plex"));
         s.recent_folders = recent_from(d.get("general"));
-        if let Some(v) = get("window", "mode").filter(|v| matches!(*v, "organize" | "plex")) {
+        let g = &mut s.games;
+        let gget = |k: &str| get("games", k);
+        if let Some(v) = gget("source") {
+            g.source = v.to_string();
+        }
+        if let Some(v) = gget("include_subfolders").and_then(parse_bool) {
+            g.include_subfolders = v;
+        }
+        if let Some(v) = gget("mode") {
+            g.rename_only = matches!(v.trim().to_ascii_lowercase().as_str(), "rename_only" | "rename" | "renameonly");
+        }
+        if let Some(v) = gget("destination") {
+            g.in_place = !v.trim().eq_ignore_ascii_case("dest");
+        }
+        if let Some(v) = gget("dest") {
+            g.dest = v.to_string();
+        }
+        if let Some(v) = gget("game_folder").and_then(parse_bool) {
+            g.game_folder = v;
+        }
+        if let Some(v) = gget("year_folder").and_then(parse_bool) {
+            g.year_folder = v;
+        }
+        if let Some(v) = gget("month_folder").and_then(parse_bool) {
+            g.month_folder = v;
+        }
+        g.recent = recent_from(d.get("games"));
+        if let Some(v) = get("window", "mode").filter(|v| matches!(*v, "organize" | "plex" | "games")) {
             s.mode = v.to_string();
         }
         if let Some(v) = get("updates", "check_for_updates").and_then(parse_bool) {
@@ -891,7 +960,7 @@ folder_advanced = {folder_advanced}
 ; Tools > Options > "Reset window layout" (or deleting the keys above)
 ; restores the default window size, position and layout.
 
-; Last tab: organize / plex. Default: organize
+; Last tab: organize / plex / games. Default: organize
 mode = {mode}
 
 ; ---------------------------------------------------------------------------
@@ -967,6 +1036,32 @@ mode = {plex_mode}
 {plex_recent}
 
 ; ---------------------------------------------------------------------------
+; [Games] - the Game Screenshots tab (3.1.0)
+; ---------------------------------------------------------------------------
+[Games]
+; Folder with Steam screenshots. Default: empty
+source = {games_source}
+; Also scan subfolders. Default: true
+include_subfolders = {games_sub}
+; full_sort = optional Game / Year / Month folders under the destination;
+; rename_only = rename files where they are (no new folders). Default: full_sort
+mode = {games_mode}
+; inplace = organize inside the source folder; dest = move into dest.
+; Default: inplace
+destination = {games_dest_mode}
+; Destination folder when destination = dest. Default: empty
+dest = {games_dest}
+; Put each game's screenshots in a folder named after the game. Default: true
+game_folder = {games_game_folder}
+; A YYYY folder under the game (or the destination). Default: false
+year_folder = {games_year}
+; A Month YYYY folder (same wording as the Organize tab). Default: false
+month_folder = {games_month}
+; Last folders used on the Game Screenshots tab (Recent list), most recent
+; first, at most 4. Default: empty
+{games_recent}
+
+; ---------------------------------------------------------------------------
 ; Presets: [Preset:Name] sections, saved from the app. Each holds a whole
 ; rule chain (ruleN keys as in [Rules]) plus the options include_subfolders,
 ; extensions, source, auto_order, ambiguous_order, fallback, folder_template
@@ -1005,7 +1100,11 @@ mode = {plex_mode}
             folder_advanced = l.folder_advanced,
             file_types = self.file_types.key(),
             custom_extensions = one(&self.custom_extensions),
-            mode = if self.mode == "plex" { "plex" } else { "organize" },
+            mode = match self.mode.as_str() {
+                "plex" => "plex",
+                "games" => "games",
+                _ => "organize",
+            },
             blacklist_custom = self.blacklist_custom,
             blacklist = if self.blacklist_custom {
                 self.blacklist
@@ -1030,6 +1129,15 @@ mode = {plex_mode}
             episode_titles = self.plex.episode_titles,
             plex_mode = if self.plex.rename_only { "rename_only" } else { "full_sort" },
             plex_recent = recent_ini(&self.plex.recent),
+            games_source = one(&self.games.source),
+            games_sub = self.games.include_subfolders,
+            games_mode = if self.games.rename_only { "rename_only" } else { "full_sort" },
+            games_dest_mode = if self.games.in_place { "inplace" } else { "dest" },
+            games_dest = one(&self.games.dest),
+            games_game_folder = self.games.game_folder,
+            games_year = self.games.year_folder,
+            games_month = self.games.month_folder,
+            games_recent = recent_ini(&self.games.recent),
             recent_general = recent_ini(&self.recent_folders),
             check_for_updates = self.check_for_updates,
             last_update_check = one(&self.last_update_check),
@@ -1094,11 +1202,13 @@ impl Settings {
     /// 3.0.6: the Source boxes start blank on every launch. The folders of
     /// the last session (from an older INI too) go into the Recent lists.
     pub fn start_blank(&mut self) {
-        let (f, p) = (self.last_folder.clone(), self.plex.source.clone());
+        let (f, p, g) = (self.last_folder.clone(), self.plex.source.clone(), self.games.source.clone());
         push_recent(&mut self.recent_folders, &f);
         push_recent(&mut self.plex.recent, &p);
+        push_recent(&mut self.games.recent, &g);
         self.last_folder.clear();
         self.plex.source.clear();
+        self.games.source.clear();
     }
 }
 
@@ -1910,6 +2020,8 @@ mod tests {
         assert!(!s.blacklist_custom && !s.blacklist.entries.is_empty());
         assert!(!s.plex.tmdb_enabled && s.plex.tmdb_key.is_empty() && s.plex.in_place);
         assert!(s.plex.episode_titles, "episode titles are on by default");
+        assert!(s.games.game_folder && s.games.in_place && !s.games.rename_only);
+        assert!(!s.games.year_folder && !s.games.month_folder && s.games.include_subfolders);
         s.file_types = TypeGroup::Custom;
         s.custom_extensions = "psd, blend".into();
         s.blacklist = Blacklist { entries: vec!["D:\\Keep".into(), "*:\\Temp".into()] };
@@ -1931,9 +2043,25 @@ mod tests {
             recent: vec!["D:\\Downloads".into(), "E:\\TV\\Lost".into()],
         };
         s.mode = "plex".into();
+        s.games = GameSettings {
+            source: "D:\\Steam\\screenshots".into(),
+            include_subfolders: false,
+            rename_only: true,
+            in_place: false,
+            dest: "D:\\Gameshots".into(),
+            game_folder: false,
+            year_folder: true,
+            month_folder: true,
+            recent: vec!["D:\\Steam\\screenshots".into()],
+        };
         let text = s.to_ini();
         assert_eq!(Settings::from_ini(&text), s);
-        assert!(text.contains("[Blacklist]") && text.contains("[Favorites]") && text.contains("[Plex]"));
+        assert!(
+            text.contains("[Blacklist]")
+                && text.contains("[Favorites]")
+                && text.contains("[Plex]")
+                && text.contains("[Games]")
+        );
         // default blacklist is not written out (worked out again on start)
         let d = Settings::default().to_ini();
         assert!(!d.contains("block1 ="));
@@ -2057,18 +2185,23 @@ mod tests {
         let mut s = Settings::default();
         s.last_folder = "D:\\Photos\\2024".into();
         s.plex.source = "M:\\Downloads".into();
+        s.games.source = "D:\\Steam\\screenshots".into();
         s.recent_folders = vec!["D:\\Old".into(), "d:\\photos\\2024".into()];
         s.start_blank();
         assert_eq!(s.last_folder, "");
         assert_eq!(s.plex.source, "");
+        assert_eq!(s.games.source, "");
         assert_eq!(s.recent_folders, vec!["D:\\Photos\\2024", "D:\\Old"]);
         assert_eq!(s.plex.recent, vec!["M:\\Downloads"]);
+        assert_eq!(s.games.recent, vec!["D:\\Steam\\screenshots"]);
         // an older INI with only last_folder / [Plex] source
-        let mut old = Settings::from_ini("[General]\nlast_folder = C:\\Pics\n[Plex]\nsource = M:\\Rips\n");
+        let mut old = Settings::from_ini(
+            "[General]\nlast_folder = C:\\Pics\n[Plex]\nsource = M:\\Rips\n[Games]\nsource = D:\\Shots\n",
+        );
         old.start_blank();
         assert_eq!(
-            (old.recent_folders.clone(), old.plex.recent.clone()),
-            (vec!["C:\\Pics".into()], vec!["M:\\Rips".into()])
+            (old.recent_folders.clone(), old.plex.recent.clone(), old.games.recent.clone()),
+            (vec!["C:\\Pics".into()], vec!["M:\\Rips".into()], vec!["D:\\Shots".into()])
         );
         assert!(old.plex.rename_only, "Rename only is the default mode");
     }

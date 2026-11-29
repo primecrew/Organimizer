@@ -4,6 +4,35 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.1.0 – Game Screenshots tab (branch `v3-organimizer`, not released yet)
+- A third tab, **Game Screenshots**, sits beside Organize and Movies & TV. It
+  finds Steam screenshot names (`270880_20261121133319_1.png`: app id, date
+  and time, then a number), looks up the game on Steam's public store listing
+  (no API key; one request at a time, throttled, User-Agent set, in the
+  background), and proposes `GameName yyyymmdd nnn.ext`. Only image files with
+  that Steam name are picked up; everything else is left alone.
+- Game names are cached in `steam-games.json` beside Organimizer.ini, as a
+  plain id → name map you can edit. A cached id is never looked up again.
+  Unknown or failed ids show as amber, unticked rows with an editable name;
+  a name you type is saved to the JSON. **Edit game names…** lists the ids
+  found in the current folder.
+- The number `nnn` counts per game (not per day), in chronological order,
+  zero-padded to 3 digits and growing to 4+ after 999. Re-running a folder
+  that already has renamed files continues after the highest existing number
+  for that game. Existing files are never overwritten.
+- Folder options (Full sort): a Game folder (on by default) with optional Year
+  and optional Month (`Month YYYY`, same wording as Organize). Destination is
+  inside the source folder or a folder you choose. **Rename only** keeps files
+  where they are.
+- Same safety as the other tabs: preview first, amber rows start unticked,
+  Apply asks for confirmation, an undo log is written, nothing is overwritten
+  or deleted, and **Already organized** when there is nothing to change.
+- The packaged user guide has a Game Screenshots chapter. Game names come
+  from Steam; Organimizer is not affiliated with Valve.
+- After **Help › Check for updates…** reports that you are up to date (or
+  that a check failed), the status bar no longer stays on “Checking for
+  updates…”.
+
 ## 3.0.9 – in-place updater and recaptured user-guide screenshots (branch `v3-organimizer`)
 - **Help › Check for updates…** asks GitHub for the latest Organimizer release
   (`https://api.github.com/repos/primecrew/Organimizer/releases/latest`,
