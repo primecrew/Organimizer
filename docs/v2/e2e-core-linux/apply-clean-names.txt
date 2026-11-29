@@ -1,1 +1,0 @@
-Apply: moved=17 skipped=0 errors=[] undo_log=Some("sample/PhotoSorter-undo-20261025-192032.json")

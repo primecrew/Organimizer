@@ -1038,7 +1038,6 @@ impl App {
         tmdb::Auth::from_key(&self.s.plex.tmdb_key)
     }
 
-    #[allow(unused_variables)]
     pub(crate) fn plex_remember_show(&mut self, tmdb_id: u64, title: String, year: Option<u16>) {
         if !self.plex.confirmed_shows.iter().any(|(id, t, _)| *id == tmdb_id && plex::norm(t) == plex::norm(&title)) {
             self.plex.confirmed_shows.push((tmdb_id, title, year));

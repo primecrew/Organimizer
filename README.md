@@ -29,7 +29,7 @@ deleted, and the last run can be undone.
 > `master` matches that branch through 3.0.9. 3.1.0 and 3.1.1 are committed on
 > `v3-organimizer` only (no official 3.1.1 build or GitHub release until you say).
 >
-> **User guide:** [docs/v3/USER-GUIDE.md](docs/v3/USER-GUIDE.md)
+> **User guide:** [docs/guide/README.md](docs/guide/README.md)
 
 ## Features
 
@@ -107,11 +107,11 @@ THIRD-PARTY-NOTICES.txt.
 
 End-user docs: `dist/v3.0.9/README.txt` (shipped as `README.txt`) and the packaged
 HTML guide built from `docs/guide/` (shipped as `docs\index.html` next to the exe),
-together with `LICENSE`, `COPYRIGHT` and `dist/v3.0.9/THIRD-PARTY-NOTICES.txt`; older versions under `dist/v2.*`,
+together with `LICENSE`, `COPYRIGHT` and `dist/v3.1.0/THIRD-PARTY-NOTICES.txt` (generated at release; older copies are no longer kept in the tree); older versions' README.txt under `dist/v2.*` and `dist/v3.*`,
 v1 docs: `dist/README.txt`. Version history: [CHANGELOG.md](CHANGELOG.md).
-User guide: [docs/v3/USER-GUIDE.md](docs/v3/USER-GUIDE.md).
-Test notes: `docs/v2/TEST-SUMMARY.md`, `docs/v3/TEST-SUMMARY.md`;
-screenshots: `docs/v3/screenshots/`.
+User guide: [docs/guide/README.md](docs/guide/README.md) (the packaged HTML is built from this folder).
+Test notes: `docs/v2/TEST-SUMMARY.md`, `docs/v3/TEST-SUMMARY.md`.
+Current guide screenshots: `docs/guide/images/`. Unique historical 3.0 shots (lookup, favorites, blacklist, installer, first-start) remain in `docs/v3/screenshots/`.
 
 TMDB: This product uses the TMDB API but is not endorsed or certified by
 TMDB.

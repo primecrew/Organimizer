@@ -51,6 +51,7 @@ mod tests {
         assert_eq!(PRODUCT, "Organimizer");
         assert_eq!(SHORT_NAME, "Organimizer");
         assert_eq!(PREV_PRODUCT, "PrimeCrew Organimizer");
+        assert_eq!(FORMER_NAME, "PhotoSorter");
         assert_eq!(PUBLISHER, "PrimeCrew Software");
         assert_eq!(VERSION, "3.1.1");
         assert_eq!(title_with_version(), "Organimizer 3.1.1");

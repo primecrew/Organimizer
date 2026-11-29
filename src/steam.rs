@@ -117,13 +117,6 @@ impl Default for FolderOptions {
     }
 }
 
-impl FolderOptions {
-    /// Fill `folder_template` from the Game folder / Date prefix flags.
-    pub fn sync_folder_template(&mut self) {
-        self.folder_template = game_template::folder_template_from_flags(self.game_folder, self.date_prefix);
-    }
-}
-
 /// Parse a Steam screenshot file name. Other names (including already-renamed
 /// output names) return `None`.
 pub fn parse_steam_name(file_name: &str) -> Option<SteamShot> {

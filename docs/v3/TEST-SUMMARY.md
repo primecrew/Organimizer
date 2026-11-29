@@ -3,7 +3,9 @@
 Branch `v3-organimizer`, not released. Automated tests for 3.0.7 ran on
 Linux. A Wine smoke of the 3.0.7 installer and portable build was run on
 an isolated Xvfb display and Wine prefix (screenshots in
-`docs/v3/screenshots/` were refreshed). Please test on Windows before
+`docs/v3/screenshots/` were refreshed; superseded Organize / Movies & TV
+shots now live in `docs/guide/images/`, unique historical shots remain here).
+Please test on Windows before
 merging, tagging or releasing.
 
 ## Automated
@@ -107,7 +109,7 @@ merging, tagging or releasing.
 - The exe and setup are unsigned: Windows SmartScreen will warn on first
   start. Check the SHA-256 against `Organimizer-v3.0.5-SHA256SUMS.txt` (earlier sums remain in the 3.0.0, 3.0.1, 3.0.2, 3.0.3 and 3.0.4 SHA256SUMS files).
 
-Screenshots: `docs/v3/screenshots/`.
+Screenshots: unique historical shots remain in `docs/v3/screenshots/`; current guide shots are in `docs/guide/images/`.
 
 ## 3.0.5 Wine smoke (own Xvfb display and Wine prefix)
 
@@ -135,7 +137,7 @@ Own Xvfb `:96` and prefix `ps306-test/prefix`. Shared displays and prefixes were
 | Organize tab starts empty; Recent lists the INI folders; picking one shows the live preview | OK (screenshots `organize-recent-dropdown.png`, `organize-tab.png`) |
 | F1 opens HELP.md in Notepad | OK (screenshot `help-f1-notepad.png`) |
 
-Screenshots for the user guide (`docs/v3/USER-GUIDE.md`) use sample folders on a Wine `D:` drive only.
+Screenshots for the user guide (now `docs/guide/`) used sample folders on a Wine `D:` drive only.
 | Release build (`scripts/build-release.sh`): `Organimizer-v3.0.6-setup.exe`, `Organimizer-v3.0.6-win64.zip`, `Organimizer-v3.0.6-SHA256SUMS.txt`; silent install (`/S`) in a fresh Wine prefix puts Organimizer.exe (same SHA-256 as the build), docs and the Start Menu shortcut `PrimeCrew Software\Organimizer.lnk` in place; the installed app starts as v3.0.6 with an empty Source box and settings in `%APPDATA%\PrimeCrew Software\Organimizer` | OK |
 
 ## 3.0.7 Wine smoke (own Xvfb display and Wine prefix)

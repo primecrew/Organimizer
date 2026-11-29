@@ -1,5 +1,7 @@
 # PhotoSorter 2.0 – test summary (2026-10-25, America/Los_Angeles)
 
+The e2e dumps, `make_tree.sh` and screenshots this note refers to were removed from the tree in 3.1.1 (they remain in git history). This file is the written test record.
+
 ## Unit / integration tests
 * `cargo test --no-default-features` (Linux, rustc 1.99.1): **79 passed, 0 failed**
   (v1 baseline: 33). By module: rename 29, ops 15, filename_date 8, settings 8,
