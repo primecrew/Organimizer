@@ -8,7 +8,7 @@ use organimizer::game_template::{
     self, DEFAULT_FILENAME_TEMPLATE, DEFAULT_FOLDER_TEMPLATE, FILENAME_TOKEN_LEGEND, FOLDER_TOKEN_LEGEND,
 };
 use organimizer::settings::push_recent;
-use organimizer::steam::{self, Confidence, FolderOptions, Row};
+use organimizer::steam::{self, Confidence, FolderOptions, GameCache, Row};
 use std::collections::HashMap;
 use std::sync::mpsc;
 
@@ -34,7 +34,7 @@ enum GameMsg {
     Scanned {
         root: PathBuf,
         rows: Vec<Row>,
-        names: HashMap<u32, String>,
+        names: GameCache,
         skipped: Vec<PathBuf>,
         errors: Vec<(PathBuf, String)>,
         cancelled: bool,
@@ -52,6 +52,15 @@ enum GameMsg {
 enum GameConfirm {
     Apply,
     Undo { log: PathBuf, moves: usize, started: String },
+    DeleteCatalog { id: u32, name: String },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum CatalogSort {
+    Id,
+    #[default]
+    Name,
+    Source,
 }
 
 #[derive(Default)]
@@ -70,14 +79,21 @@ pub(super) struct GameState {
     undo_report: Option<UndoReport>,
     confirm: Option<GameConfirm>,
     undo_cache: (String, Option<PathBuf>),
-    /// Cached Steam id → name (session copy of steam-games.json).
-    names: HashMap<u32, String>,
+    /// Cached Steam id → entry (session copy of steam-games.json).
+    names: GameCache,
     cache_err: Option<String>,
     edit_open: bool,
     /// Draft names in the "Edit game names" view (id → text).
     edit_draft: Vec<(u32, String)>,
     lookup_status: String,
     filter: String,
+    catalog_open: bool,
+    catalog_filter: String,
+    catalog_sort: CatalogSort,
+    /// `false` (the default) = ascending.
+    catalog_sort_desc: bool,
+    /// Inline rename in the catalog: app id and the draft text.
+    catalog_edit: Option<(u32, String)>,
 }
 
 impl GameState {
@@ -119,6 +135,7 @@ impl App {
             in_place: self.s.games.in_place,
             dest: PathBuf::from(self.s.games.dest.trim()),
             game_folder: self.s.games.game_folder,
+            date_prefix: self.s.games.date_prefix,
             year_folder: self.s.games.year_folder,
             month_folder: self.s.games.month_folder,
             filename_template: self.s.games.filename_template.clone(),
@@ -231,21 +248,44 @@ impl App {
         if name.is_empty() {
             return;
         }
-        self.games.names.insert(id, name.clone());
+        steam::set_user_name(&mut self.games.names, id, &name);
+        let saved = self.games.names.get(&id).map(|e| e.name.clone()).unwrap_or(name);
         for r in &mut self.games.rows {
             if r.shot.app_id == id {
-                r.game = name.clone();
+                r.game = saved.clone();
                 r.confidence = Confidence::High;
                 r.include = true;
                 r.why = format!("Name you typed for Steam app {id}");
             }
         }
+        self.games_save_cache();
+        self.games.plan_dirty = true;
+    }
+
+    fn games_save_cache(&mut self) {
         if let Some(path) = self.games_cache_path()
             && let Err(e) = steam::save_cache(&path, &self.games.names)
         {
             self.games.cache_err = Some(e);
         }
-        self.games.plan_dirty = true;
+    }
+
+    fn games_reload_cache(&mut self) {
+        if let Some(path) = self.games_cache_path() {
+            match steam::load_cache(&path) {
+                Ok(c) => {
+                    self.games.names = c;
+                    self.games.cache_err = None;
+                }
+                Err(e) => self.games.cache_err = Some(e),
+            }
+        }
+    }
+
+    pub(super) fn games_open_catalog(&mut self) {
+        self.games_reload_cache();
+        self.games.catalog_open = true;
+        self.games.catalog_edit = None;
     }
 
     fn games_start_lookup(&mut self, ctx: &egui::Context, ids: Vec<u32>) {
@@ -437,21 +477,18 @@ impl App {
                 GameMsg::Name { id, result } => match result {
                     Ok(Some(name)) if !name.trim().is_empty() => {
                         looked += 1;
-                        self.games.names.insert(id, name.clone());
-                        for r in &mut self.games.rows {
-                            if r.shot.app_id == id {
-                                r.game = name.clone();
-                                r.confidence = Confidence::High;
-                                r.include = true;
-                                r.why = format!("Name from Steam's store listing (app {id})");
+                        if steam::set_steam_name(&mut self.games.names, id, &name) {
+                            for r in &mut self.games.rows {
+                                if r.shot.app_id == id {
+                                    r.game = steam::sanitize_game_name(&name);
+                                    r.confidence = Confidence::High;
+                                    r.include = true;
+                                    r.why = format!("Name from Steam's store listing (app {id})");
+                                }
                             }
+                            self.games.plan_dirty = true;
                         }
-                        if let Some(path) = self.games_cache_path()
-                            && let Err(e) = steam::save_cache(&path, &self.games.names)
-                        {
-                            self.games.cache_err = Some(e);
-                        }
-                        self.games.plan_dirty = true;
+                        self.games_save_cache();
                     }
                     Ok(Some(_)) | Ok(None) => {
                         failed += 1;
@@ -594,7 +631,7 @@ impl App {
                     ui.radio_value(&mut self.s.games.rename_only, true, RichText::new("Rename only").strong())
                         .on_hover_text("Rename each screenshot where it is. No folders are created or moved.");
                     ui.radio_value(&mut self.s.games.rename_only, false, RichText::new("Full sort").strong())
-                        .on_hover_text("Optionally put screenshots into Game / Year / Month folders.");
+                        .on_hover_text("Optionally put screenshots into folders from the folder template (default: {YYYY}_{MM} {game}).");
                     if before != self.s.games.rename_only {
                         self.save_settings();
                         self.games.plan_dirty = true;
@@ -602,7 +639,7 @@ impl App {
                     let hint = if self.s.games.rename_only {
                         "files are renamed in their own folders"
                     } else {
-                        "optional Game / Year / Month folders"
+                        "optional folders from the template"
                     };
                     ui.label(RichText::new(hint).weak());
                 });
@@ -639,21 +676,21 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.add_space(fs * 1.2);
                         ui.label(RichText::new("Folders").strong());
-                        let before = (self.s.games.game_folder, self.s.games.year_folder, self.s.games.month_folder);
+                        let before = (self.s.games.game_folder, self.s.games.date_prefix);
                         ui.checkbox(&mut self.s.games.game_folder, "Game folder")
-                            .on_hover_text("A folder named after the game (on by default). Edits the folder template.");
-                        ui.checkbox(&mut self.s.games.year_folder, "Year").on_hover_text(
-                            "A {YYYY} folder, e.g. 2026. Edits the folder template.",
+                            .on_hover_text("Include the game name in the folder (on by default). Edits the folder template.");
+                        ui.checkbox(&mut self.s.games.date_prefix, "Date prefix").on_hover_text(
+                            "Prefix the folder with {YYYY}_{MM} so names sort by date in Explorer, e.g. 2026_11 American Truck Simulator (on by default). Edits the folder template.",
                         );
-                        ui.checkbox(&mut self.s.games.month_folder, "Month").on_hover_text(
-                            "A {MMMM} {YYYY} folder, same wording as the Organize tab (e.g. November 2026). Edits the folder template.",
-                        );
-                        if before != (self.s.games.game_folder, self.s.games.year_folder, self.s.games.month_folder) {
+                        if before != (self.s.games.game_folder, self.s.games.date_prefix) {
                             self.s.games.folder_template = game_template::folder_template_from_flags(
                                 self.s.games.game_folder,
-                                self.s.games.year_folder,
-                                self.s.games.month_folder,
+                                self.s.games.date_prefix,
                             );
+                            if self.s.games.date_prefix {
+                                self.s.games.year_folder = false;
+                                self.s.games.month_folder = false;
+                            }
                             self.save_settings();
                             self.games.plan_dirty = true;
                         }
@@ -677,6 +714,15 @@ impl App {
                                 .weak()
                                 .small(),
                         );
+                    }
+                    if ui
+                        .button("Game catalog…")
+                        .on_hover_text(
+                            "Browse every game in steam-games.json — available even when no folder is scanned",
+                        )
+                        .clicked()
+                    {
+                        self.games_open_catalog();
                     }
                     if ui
                         .button("Edit game names…")
@@ -752,19 +798,23 @@ impl App {
             );
             if ui
                 .small_button("Reset")
-                .on_hover_text(format!("Reset to default: {DEFAULT_FOLDER_TEMPLATE} (Game folder on)"))
+                .on_hover_text(format!("Reset to default: {DEFAULT_FOLDER_TEMPLATE} (Game folder and Date prefix on)"))
                 .clicked()
             {
                 self.s.games.folder_template = DEFAULT_FOLDER_TEMPLATE.to_string();
                 self.s.games.game_folder = true;
+                self.s.games.date_prefix = true;
                 self.s.games.year_folder = false;
                 self.s.games.month_folder = false;
             }
             if before != self.s.games.folder_template {
-                if let Some((g, y, m)) = game_template::flags_from_folder_template(&self.s.games.folder_template) {
-                    self.s.games.game_folder = g;
-                    self.s.games.year_folder = y;
-                    self.s.games.month_folder = m;
+                if let Some(flags) = game_template::flags_from_folder_template(&self.s.games.folder_template) {
+                    self.s.games.game_folder = flags.game;
+                    self.s.games.date_prefix = flags.date_prefix;
+                    if flags.date_prefix {
+                        self.s.games.year_folder = false;
+                        self.s.games.month_folder = false;
+                    }
                 }
                 self.save_settings();
                 self.games.plan_dirty = true;
@@ -799,7 +849,7 @@ impl App {
                     .games
                     .names
                     .get(&id)
-                    .cloned()
+                    .map(|e| e.name.clone())
                     .or_else(|| self.games.rows.iter().find(|r| r.shot.app_id == id).map(|r| r.game.clone()))
                     .unwrap_or_default();
                 (id, name)
@@ -915,7 +965,7 @@ impl App {
                      Steam names look like 270880_20261121133319_1.png (app id, date and time, then a number).\n\
                      Only image files with that name are picked up; everything else is left alone.\n\
                      Organimizer looks up the game on Steam (or uses a name you have saved) and proposes\n\
-                     names like “American Truck Simulator 20261121 001.png”, with optional Game / Year / Month folders.\n\
+                     names like “American Truck Simulator 20261121 001.png”, with a date-prefixed game folder by default.\n\
                      You check every proposal before anything is renamed."
                         .to_string()
                 };
@@ -1108,6 +1158,9 @@ impl App {
         if self.games.edit_open {
             self.games_edit_modal(ctx);
         }
+        if self.games.catalog_open {
+            self.games_catalog_window(ctx);
+        }
         if let Some(c) = self.games.confirm.take() {
             let fs = self.s.font_size;
             let mut go = false;
@@ -1148,6 +1201,17 @@ impl App {
                     ),
                     "Undo",
                 ),
+
+                GameConfirm::DeleteCatalog { id, name } => {
+                    let shown = if name.trim().is_empty() { format!("app {id}") } else { name.clone() };
+                    (
+                        "Delete this catalog entry?".to_string(),
+                        format!(
+                            "Remove “{shown}” (Steam app {id}) from steam-games.json.                              This does not delete any screenshot files.                              If you scan this game again, Organimizer can look the name up on Steam."
+                        ),
+                        "Delete entry",
+                    )
+                }
             };
             let m = egui::Modal::new(egui::Id::unique("games-confirm")).show(ctx, |ui| {
                 ui.set_width((fs * 30.0).min(ctx.content_rect().width() - 60.0));
@@ -1171,6 +1235,7 @@ impl App {
                 match c {
                     GameConfirm::Apply => self.games_start_apply(ctx),
                     GameConfirm::Undo { log, .. } => self.games_start_undo(ctx, log),
+                    GameConfirm::DeleteCatalog { id, .. } => self.games_catalog_delete(id),
                 }
             } else if !cancel && !m.should_close() {
                 self.games.confirm = Some(c);
@@ -1188,8 +1253,9 @@ impl App {
             ui.heading("Edit game names");
             ui.label(
                 RichText::new(
-                    "These names are saved in steam-games.json, next to Organimizer.ini. \
-                     Organimizer never looks the id up on Steam again once it is in this file, so you can correct a name and it will stick. \
+                    "These are the Steam app IDs found in the current folder. Names are saved in steam-games.json, \
+                     next to Organimizer.ini, and marked as user-edited so a later Steam lookup will not overwrite them. \
+                     To browse the whole cache (even with no folder scanned), use Game catalog… \
                      Game names come from Steam's public store listing; Organimizer is not affiliated with Valve.",
                 )
                 .weak(),
@@ -1243,4 +1309,335 @@ impl App {
             self.games.edit_open = false;
         }
     }
+
+    fn games_catalog_delete(&mut self, id: u32) {
+        self.games.names.remove(&id);
+        if self.games.catalog_edit.as_ref().is_some_and(|(i, _)| *i == id) {
+            self.games.catalog_edit = None;
+        }
+        for r in &mut self.games.rows {
+            if r.shot.app_id == id {
+                r.game.clear();
+                r.confidence = Confidence::Medium;
+                r.include = false;
+                r.why = format!("Steam app {id} — no name yet (lookup or type one)");
+            }
+        }
+        self.games_save_cache();
+        self.games.plan_dirty = true;
+    }
+
+    fn games_catalog_window(&mut self, ctx: &egui::Context) {
+        let fs = self.s.font_size;
+        let mut open = self.games.catalog_open;
+        let mut reveal = false;
+        let mut start_edit: Option<u32> = None;
+        let mut save_edit: Option<(u32, String)> = None;
+        let mut cancel_edit = false;
+        let mut restore: Option<u32> = None;
+        let mut delete_ask: Option<(u32, String)> = None;
+        let mut clicked_sort: Option<CatalogSort> = None;
+        let loc = self.games_cache_path();
+
+        egui::Window::new("Game catalog")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width((fs * 52.0).min(ctx.content_rect().width() - 40.0))
+            .default_height((fs * 30.0).min(ctx.content_rect().height() * 0.75))
+            .pivot(egui::Align2::CENTER_TOP)
+            .default_pos(ctx.content_rect().center_top() + Vec2::new(0.0, fs * 6.0))
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new(
+                        "Every name saved in steam-games.json, next to Organimizer.ini. \
+                         Open this anytime — you do not need a screenshots folder selected. \
+                         Renames are marked user-edited so Steam will not overwrite them. \
+                         Game names come from Steam's public store listing; Organimizer is not affiliated with Valve.",
+                    )
+                    .weak(),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label("Search");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.games.catalog_filter)
+                            .id_salt("games-catalog-filter")
+                            .desired_width(fs * 16.0)
+                            .hint_text("name, app id, or source"),
+                    );
+                    if !self.games.catalog_filter.is_empty() && ui.small_button("Clear").clicked() {
+                        self.games.catalog_filter.clear();
+                    }
+                    let total = self.games.names.len();
+                    let filter = self.games.catalog_filter.trim().to_ascii_lowercase();
+                    let shown =
+                        self.games.names.iter().filter(|(id, e)| catalog_row_matches(filter.as_str(), **id, e)).count();
+                    let count = if filter.is_empty() || shown == total {
+                        if total == 1 { "1 game".to_string() } else { format!("{total} games") }
+                    } else {
+                        format!("Showing {shown} of {total}")
+                    };
+                    ui.label(RichText::new(count).weak());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add_enabled(loc.is_some(), egui::Button::new("Open file location"))
+                            .on_hover_text(match &loc {
+                                Some(p) => format!("Show {} in Explorer", p.display()),
+                                None => "Settings are not being saved".to_string(),
+                            })
+                            .clicked()
+                        {
+                            reveal = true;
+                        }
+                    });
+                });
+                if let Some(e) = &self.games.cache_err {
+                    ui.label(RichText::new(e).color(amber()).small());
+                }
+                ui.add_space(4.0);
+
+                let filter = self.games.catalog_filter.trim().to_ascii_lowercase();
+                let mut ids: Vec<u32> = self
+                    .games
+                    .names
+                    .iter()
+                    .filter(|(id, e)| catalog_row_matches(&filter, **id, e))
+                    .map(|(id, _)| *id)
+                    .collect();
+                match self.games.catalog_sort {
+                    CatalogSort::Id => ids.sort_unstable(),
+                    CatalogSort::Name => ids.sort_by_key(|id| (self.games.names[id].name.to_ascii_lowercase(), *id)),
+                    CatalogSort::Source => ids.sort_by_key(|id| {
+                        let e = &self.games.names[id];
+                        (e.source.label().to_string(), e.name.to_ascii_lowercase(), *id)
+                    }),
+                }
+                if self.games.catalog_sort_desc {
+                    ids.reverse();
+                }
+
+                if self.games.names.is_empty() && self.games.cache_err.is_none() {
+                    ui.label(
+                        RichText::new(
+                            "No games cached yet. Scan a screenshots folder to look up names on Steam, \
+                             or type a name after you scan. This list fills as games are identified.",
+                        )
+                        .weak(),
+                    );
+                } else {
+                    let mark = |col: CatalogSort, sort: CatalogSort, desc: bool| -> String {
+                        let name = match col {
+                            CatalogSort::Id => "App ID",
+                            CatalogSort::Name => "Name",
+                            CatalogSort::Source => "Source",
+                        };
+                        if col != sort {
+                            return name.to_string();
+                        }
+                        if desc { format!("{name} ↓") } else { format!("{name} ↑") }
+                    };
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(mark(
+                                        CatalogSort::Id,
+                                        self.games.catalog_sort,
+                                        self.games.catalog_sort_desc,
+                                    ))
+                                    .strong(),
+                                )
+                                .frame(false),
+                            )
+                            .clicked()
+                        {
+                            clicked_sort = Some(CatalogSort::Id);
+                        }
+                        ui.add_space(fs * 2.0);
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(mark(
+                                        CatalogSort::Name,
+                                        self.games.catalog_sort,
+                                        self.games.catalog_sort_desc,
+                                    ))
+                                    .strong(),
+                                )
+                                .frame(false),
+                            )
+                            .clicked()
+                        {
+                            clicked_sort = Some(CatalogSort::Name);
+                        }
+                        ui.add_space(fs * 10.0);
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(mark(
+                                        CatalogSort::Source,
+                                        self.games.catalog_sort,
+                                        self.games.catalog_sort_desc,
+                                    ))
+                                    .strong(),
+                                )
+                                .frame(false),
+                            )
+                            .clicked()
+                        {
+                            clicked_sort = Some(CatalogSort::Source);
+                        }
+                    });
+                    ui.separator();
+                    egui::ScrollArea::vertical().id_salt("games-catalog-list").auto_shrink([false, false]).show(
+                        ui,
+                        |ui| {
+                            egui::Grid::new("games-catalog-grid")
+                                .num_columns(4)
+                                .spacing([12.0, 4.0])
+                                .min_col_width(fs * 4.0)
+                                .striped(true)
+                                .show(ui, |ui| {
+                                    for id in ids {
+                                        let Some((name, source, can_restore)) = self
+                                            .games
+                                            .names
+                                            .get(&id)
+                                            .map(|e| (e.name.clone(), e.source.label(), e.can_restore_steam()))
+                                        else {
+                                            continue;
+                                        };
+                                        ui.label(RichText::new(id.to_string()).monospace());
+                                        let editing = self.games.catalog_edit.as_ref().is_some_and(|(i, _)| *i == id);
+                                        if editing {
+                                            if let Some((_, draft)) =
+                                                self.games.catalog_edit.as_mut().filter(|(i, _)| *i == id)
+                                            {
+                                                ui.vertical(|ui| {
+                                                    ui.add(
+                                                        egui::TextEdit::singleline(draft)
+                                                            .id_salt(format!("catalog-edit-{id}"))
+                                                            .desired_width(fs * 18.0)
+                                                            .hint_text("type a name"),
+                                                    );
+                                                    for w in steam::catalog_name_warnings(draft) {
+                                                        ui.label(
+                                                            RichText::new(format!("⚠ {w}")).color(amber()).small(),
+                                                        );
+                                                    }
+                                                });
+                                            }
+                                        } else {
+                                            ui.label(&name);
+                                        }
+                                        ui.label(RichText::new(source).weak().small());
+                                        ui.horizontal(|ui| {
+                                            if editing {
+                                                if ui
+                                                    .add_enabled(
+                                                        self.games
+                                                            .catalog_edit
+                                                            .as_ref()
+                                                            .is_some_and(|(_, d)| !d.trim().is_empty()),
+                                                        egui::Button::new("Save"),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    if let Some((_, d)) = &self.games.catalog_edit {
+                                                        save_edit = Some((id, d.clone()));
+                                                    }
+                                                }
+                                                if ui.button("Cancel").clicked() {
+                                                    cancel_edit = true;
+                                                }
+                                            } else if ui.small_button("Rename").clicked() {
+                                                start_edit = Some(id);
+                                            }
+                                            if can_restore
+                                                && ui
+                                                    .small_button("Restore Steam name")
+                                                    .on_hover_text("Put the Steam store name back")
+                                                    .clicked()
+                                            {
+                                                restore = Some(id);
+                                            }
+                                            if ui
+                                                .small_button("Delete")
+                                                .on_hover_text("Remove this entry from the cache, not from disk")
+                                                .clicked()
+                                            {
+                                                delete_ask = Some((id, name.clone()));
+                                            }
+                                        });
+                                        ui.end_row();
+                                    }
+                                });
+                        },
+                    );
+                }
+            });
+
+        if !open {
+            self.games.catalog_open = false;
+            self.games.catalog_edit = None;
+        }
+        if let Some(col) = clicked_sort {
+            if self.games.catalog_sort == col {
+                self.games.catalog_sort_desc = !self.games.catalog_sort_desc;
+            } else {
+                self.games.catalog_sort = col;
+                self.games.catalog_sort_desc = false;
+            }
+        }
+        if reveal
+            && let Some(path) = loc
+            && let Err(e) = desktop::reveal_file(&path)
+        {
+            self.games.cache_err = Some(format!("Could not open file location: {e}"));
+        }
+        if let Some(id) = start_edit {
+            let draft = self.games.names.get(&id).map(|e| e.name.clone()).unwrap_or_default();
+            self.games.catalog_edit = Some((id, draft));
+        }
+        if cancel_edit {
+            self.games.catalog_edit = None;
+        }
+        if let Some((id, draft)) = save_edit {
+            if !draft.trim().is_empty() {
+                self.games_apply_name(id, draft);
+            }
+            self.games.catalog_edit = None;
+        }
+        if let Some(id) = restore {
+            if steam::restore_steam_name(&mut self.games.names, id) {
+                if let Some(e) = self.games.names.get(&id) {
+                    let name = e.name.clone();
+                    for r in &mut self.games.rows {
+                        if r.shot.app_id == id {
+                            r.game = name.clone();
+                            r.confidence = Confidence::High;
+                            r.include = true;
+                            r.why = format!("Name from Steam's store listing (app {id})");
+                        }
+                    }
+                }
+                self.games_save_cache();
+                self.games.plan_dirty = true;
+            }
+            self.games.catalog_edit = None;
+        }
+        if let Some((id, name)) = delete_ask {
+            self.games.confirm = Some(GameConfirm::DeleteCatalog { id, name });
+        }
+    }
+}
+
+fn catalog_row_matches(filter: &str, id: u32, e: &steam::CacheEntry) -> bool {
+    if filter.is_empty() {
+        return true;
+    }
+    e.name.to_ascii_lowercase().contains(filter)
+        || id.to_string().contains(filter)
+        || e.source.label().to_ascii_lowercase().contains(filter)
 }

@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 pub const DEFAULT_FILENAME_TEMPLATE: &str = "{game} {YYYY}{MM}{DD} {n}";
 
 /// Default folder template (Game folder on, Year and Month off).
-pub const DEFAULT_FOLDER_TEMPLATE: &str = "{game}";
+pub const DEFAULT_FOLDER_TEMPLATE: &str = "{YYYY}_{MM} {game}";
 
 /// Sample used for the live preview under each field (and in the user guide).
 pub const EXAMPLE_GAME: &str = "American Truck Simulator";
@@ -152,8 +152,8 @@ pub fn normalize_folder_template(s: &str) -> String {
     s.replace('\\', SUBFOLDER)
 }
 
-/// Folder template for the Game / Year / Month checkboxes (same order as 3.1.0).
-pub fn folder_template_from_flags(game: bool, year: bool, month: bool) -> String {
+/// 3.1.0 nested Game / Year / Month folders (INI upgrades and tests).
+pub fn legacy_nested_folder_template(game: bool, year: bool, month: bool) -> String {
     let mut parts: Vec<&str> = Vec::new();
     if game {
         parts.push("{game}");
@@ -167,28 +167,50 @@ pub fn folder_template_from_flags(game: bool, year: bool, month: bool) -> String
     parts.join(SUBFOLDER)
 }
 
-/// If the folder template is one of the checkbox layouts (or those parts in
-/// the usual order), return the matching flags. `None` means a custom layout
-/// the checkboxes cannot fully express.
-pub fn flags_from_folder_template(s: &str) -> Option<(bool, bool, bool)> {
+/// Folder template for the Game folder / Date prefix checkboxes.
+/// Both on (the default) is a single date-sortable folder: `{YYYY}_{MM} {game}`.
+pub fn folder_template_from_flags(game: bool, date_prefix: bool) -> String {
+    match (date_prefix, game) {
+        (true, true) => "{YYYY}_{MM} {game}".to_string(),
+        (false, true) => "{game}".to_string(),
+        (true, false) => "{YYYY}_{MM}".to_string(),
+        (false, false) => String::new(),
+    }
+}
+
+/// Game folder and Date prefix as expressed by a folder template, when it
+/// matches (or is clearly made of) those checkboxes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FolderFlagState {
+    pub game: bool,
+    pub date_prefix: bool,
+}
+
+/// If the folder template is one of the checkbox layouts (or a single level
+/// clearly built from them), return the matching flags. `None` means a custom
+/// layout the checkboxes cannot fully express.
+pub fn flags_from_folder_template(s: &str) -> Option<FolderFlagState> {
     let n = normalize_folder_template(s.trim());
     for game in [false, true] {
-        for year in [false, true] {
-            for month in [false, true] {
-                if folder_template_from_flags(game, year, month) == n {
-                    return Some((game, year, month));
-                }
+        for date_prefix in [false, true] {
+            if folder_template_from_flags(game, date_prefix) == n {
+                return Some(FolderFlagState { game, date_prefix });
             }
         }
     }
     let parts: Vec<&str> = n.split(SUBFOLDER).map(str::trim).filter(|p| !p.is_empty()).collect();
     if parts.is_empty() {
-        return Some((false, false, false));
+        return Some(FolderFlagState { game: false, date_prefix: false });
     }
-    let game = parts.iter().any(|p| *p == "{game}");
-    let year = parts.iter().any(|p| *p == "{YYYY}");
-    let month = parts.iter().any(|p| *p == "{MMMM} {YYYY}");
-    if game || year || month { Some((game, year, month)) } else { None }
+    if parts.len() == 1 {
+        let p = parts[0];
+        let date_prefix = p.contains("{YYYY}_{MM}");
+        let game = p.contains("{game}");
+        if date_prefix || game {
+            return Some(FolderFlagState { game, date_prefix });
+        }
+    }
+    None
 }
 
 /// Template actually used to name a file: empty becomes the default; if there
@@ -657,7 +679,7 @@ pub fn check_folder_template(template: &str) -> Vec<String> {
 pub const FILENAME_TOKEN_LEGEND: &str = "{game}  {appid}  {YYYY} 2026  {MM} 11  {DD} 21  {MMMM} November  {HH}:{mm}:{ss}  {n} 001  {n:4} 0001  · extension is added automatically";
 
 /// Token legend shown under the folder field.
-pub const FOLDER_TOKEN_LEGEND: &str = "{game}  {YYYY}  {MMMM} {YYYY}  ·  {/} or \\ between folder levels";
+pub const FOLDER_TOKEN_LEGEND: &str = "{YYYY}_{MM} {game}  {/} or \\ between folder levels";
 
 #[cfg(test)]
 mod tests {
@@ -717,17 +739,30 @@ mod tests {
 
     #[test]
     fn folder_flags_roundtrip_and_backslash() {
-        assert_eq!(folder_template_from_flags(true, false, false), "{game}");
-        assert_eq!(folder_template_from_flags(true, true, true), "{game}{/}{YYYY}{/}{MMMM} {YYYY}");
-        assert_eq!(folder_template_from_flags(false, false, false), "");
-        assert_eq!(flags_from_folder_template("{game}"), Some((true, false, false)));
-        assert_eq!(flags_from_folder_template(r"{game}\{YYYY}\{MMMM} {YYYY}"), Some((true, true, true)));
-        assert_eq!(flags_from_folder_template(""), Some((false, false, false)));
-        assert_eq!(flags_from_folder_template("{appid}{/}{game}"), Some((true, false, false)));
-        assert!(flags_from_folder_template("{game} - {YYYY}").is_none());
+        assert_eq!(DEFAULT_FOLDER_TEMPLATE, "{YYYY}_{MM} {game}");
+        assert_eq!(folder_template_from_flags(true, true), "{YYYY}_{MM} {game}");
+        assert_eq!(folder_template_from_flags(true, false), "{game}");
+        assert_eq!(folder_template_from_flags(false, true), "{YYYY}_{MM}");
+        assert_eq!(folder_template_from_flags(false, false), "");
+        assert_eq!(
+            flags_from_folder_template("{YYYY}_{MM} {game}"),
+            Some(FolderFlagState { game: true, date_prefix: true })
+        );
+        assert_eq!(flags_from_folder_template("{game}"), Some(FolderFlagState { game: true, date_prefix: false }));
+        assert_eq!(flags_from_folder_template("{YYYY}_{MM}"), Some(FolderFlagState { game: false, date_prefix: true }));
+        assert_eq!(flags_from_folder_template(""), Some(FolderFlagState { game: false, date_prefix: false }));
+        // Nested 3.1.0 layouts are custom now (type them, or use the template box).
+        assert!(flags_from_folder_template(r"{game}\{YYYY}\{MMMM} {YYYY}").is_none());
+        assert!(flags_from_folder_template("{appid}{/}{game}").is_none());
+        assert_eq!(
+            flags_from_folder_template("{YYYY}_{MM} {game} extra"),
+            Some(FolderFlagState { game: true, date_prefix: true })
+        );
+        assert_eq!(legacy_nested_folder_template(true, true, true), "{game}{/}{YYYY}{/}{MMMM} {YYYY}");
         let c = Ctx::example();
         let parts = render_folder_parts(r"{game}\{YYYY}\{MMMM} {YYYY}", &c);
         assert_eq!(parts, vec!["American Truck Simulator", "2026", "November 2026"]);
+        assert_eq!(folder_example("{YYYY}_{MM} {game}"), "2026_11 American Truck Simulator");
         assert_eq!(folder_example("{game}"), "American Truck Simulator");
         assert_eq!(folder_example(r"{game}\{YYYY}\{MMMM} {YYYY}"), "American Truck Simulator \\ 2026 \\ November 2026");
     }

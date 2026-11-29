@@ -19,8 +19,8 @@ with three tabs:
   (`270880_20261121133319_1.png`), looks up the game on Steam's public store
   listing (no API key; results cached in `steam-games.json` beside the INI),
   and renames them with an editable template (default `GameName yyyymmdd nnn.ext`),
-  with an editable folder template (Game / Year / Month checkboxes, or your own).
-  A name you type is saved and never looked up again.
+  with an editable folder template (default `{YYYY}_{MM} {game}`, so folders sort by date; Game folder / Date prefix checkboxes, or your own).
+  A name you type is saved and never looked up again. **Game catalog…** browses the whole cache even when no folder is scanned.
 
 Everything is shown in a preview first, nothing is ever overwritten or
 deleted, and the last run can be undone.
@@ -61,10 +61,12 @@ deleted, and the last run can be undone.
   the Organize tab (`{YYYY}`, `{MMMM}`, `{MM}`, `{n}` / `{n:4}`, `{/}` folders;
   `{mm}` is minutes). Names are cached in `steam-games.json` beside
   Organimizer.ini (the cache wins; you can edit it). Amber rows need a name;
-  a name you type is saved. Folder options: a folder template edited by the
-  Game / Year / Month checkboxes, or by hand. Rename only keeps files where
-  they are. Same preview / confirm / undo safety as the other tabs.
-  Organimizer is not affiliated with Valve.
+  a name you type is saved. Folder options: a folder template (default `{YYYY}_{MM} {game}`) edited by
+  the Game folder / Date prefix checkboxes, or by hand. **Game catalog…**
+  (also under Tools) lists every cached game even when no folder is scanned;
+  you can rename, restore the Steam name, or delete a cache entry (never
+  files). Rename only keeps files where they are. Same preview / confirm /
+  undo safety as the other tabs. Organimizer is not affiliated with Valve.
 - **Optional TMDB lookup** (off by default): with your own free TMDB key
   (stored only in your INI) Organimizer lists TMDB matches for you to
   confirm; offline otherwise. HTTPS via `ureq` + `rustls`. The packaged user guide explains

@@ -4,7 +4,7 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
-## 3.1.1 – Game Screenshots name and folder templates (branch `v3-organimizer`, not released yet)
+## 3.1.1 – Game Screenshots templates and catalog (branch `v3-organimizer`, not released yet)
 - The Game Screenshots tab has user-editable **filename** and **folder**
   templates, using the same token style as Organize folder names (`{YYYY}`,
   `{MMMM}`, `{MM}`, `{DD}`, `{/}` for a subfolder). The default filename
@@ -12,11 +12,26 @@ Linux and under Wine only, not on a real Windows PC.
   `{mm}` is minutes (so it does not clash with `{MM}` for month); `{n:4}`
   sets the counter padding (it still grows past that width). The extension
   is always appended.
-- The folder template default is `{game}` (Game folder on, Year and Month
-  off). The Year and Month checkboxes edit the template (ticking both gives
-  `{game}{/}{YYYY}{/}{MMMM} {YYYY}`). A typed `\` is the same as `{/}`.
-  Editing the text by hand overrides the checkboxes; they follow the
-  template where they can.
+- The folder template default is `{YYYY}_{MM} {game}` (Game folder and Date
+  prefix on): a single folder that sorts by date in Explorer, e.g.
+  `2026_11 American Truck Simulator`. The two checkboxes edit the template
+  (Game only is `{game}`; Date prefix only is `{YYYY}_{MM}`; both off means
+  no extra folders). A typed `\` is the same as `{/}`. Nested layouts such
+  as `{game}{/}{YYYY}{/}{MMMM} {YYYY}` can still be typed by hand. Editing
+  the text by hand overrides the checkboxes; they follow the template where
+  they can. Existing 3.1.0 INI files keep their previous Game / Year / Month
+  layout.
+- **Game catalog…** (on the tab and under Tools) is always available, even
+  with no folder scanned. It lists every entry in `steam-games.json` (App
+  ID, Name, Source), with search, sortable columns and a count. The list is
+  view-only until you Rename a row; saves use the same character rules, keep
+  a `.bak`, and mark the name user-edited so Steam will not overwrite it.
+  Restore Steam name is offered when the store title was kept; Delete asks
+  for confirmation and removes the cache entry only, never screenshot files.
+  Open file location shows the JSON in Explorer. A missing or empty file
+  says “No games cached yet.” **Edit game names…** stays folder-scoped.
+  The JSON still reads old plain id → name maps; new writes use objects with
+  `name`, `source` and optional `steam_name`.
 - Each field has a live example, a Reset to default button, and validation
   (unknown token, empty name, illegal characters). If the filename has no
   `{n}` and no time token (`{HH}`, `{mm}`, `{ss}`), Organimizer warns and

@@ -147,6 +147,36 @@ pub fn open_folder(dir: &Path) -> io::Result<()> {
     }
 }
 
+/// Reveal a file in Explorer (`explorer /select,path`). If the file is
+/// missing, open its parent folder when that folder exists. `path` must be
+/// absolute (Organimizer-managed locations only — the caller supplies
+/// `steam-games.json` beside Organimizer.ini, for example).
+pub fn reveal_file(path: &Path) -> io::Result<()> {
+    if !path.is_absolute() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} is not an absolute path", path.display())));
+    }
+    #[cfg(windows)]
+    {
+        if path.is_file() {
+            let arg = format!("/select,{}", path.display());
+            return Command::new(explorer()).arg(arg).spawn().map(|_| ());
+        }
+        if let Some(dir) = path.parent() {
+            return open_folder(dir);
+        }
+        Err(io::Error::new(io::ErrorKind::NotFound, format!("{} not found", path.display())))
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(dir) = path.parent()
+            && dir.is_dir()
+        {
+            return open_folder(dir);
+        }
+        Err(io::Error::new(io::ErrorKind::NotFound, format!("{} not found", path.display())))
+    }
+}
+
 /// Web pages Organimizer may open: TMDB's home page and API settings
 /// (Getting a TMDB API key) and the online user guide on GitHub.
 /// Anything else is refused.
@@ -240,6 +270,7 @@ mod tests {
         assert!(open_text_file(Path::new("README.txt")).is_err());
         assert!(open_text_file(&d.path().join("missing.txt")).is_err());
         assert!(open_folder(&d.path().join("nope")).is_err());
+        assert!(reveal_file(Path::new("steam-games.json")).is_err());
     }
 
     #[test]

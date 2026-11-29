@@ -1858,6 +1858,16 @@ impl App {
                         ui.close();
                         self.open_favorites_editor();
                     }
+                    if ui
+                        .button("Game catalog…")
+                        .on_hover_text(
+                            "Browse every game in steam-games.json — available even when no folder is scanned",
+                        )
+                        .clicked()
+                    {
+                        ui.close();
+                        self.games_open_catalog();
+                    }
                     ui.separator();
                     let settings_dir = self.ini_path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf));
                     if ui

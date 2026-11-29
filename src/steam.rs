@@ -4,7 +4,8 @@
 //! looks up the game title from the public Steam store listing (or from a
 //! local `steam-games.json` cache beside Organimizer.ini), and proposes names
 //! from a user-editable template (default `{game} {YYYY}{MM}{DD} {n}`, which
-//! is `GameName yyyymmdd nnn.ext`) plus an optional folder template.
+//! is `GameName yyyymmdd nnn.ext`) plus a folder template (default
+//! `{YYYY}_{MM} {game}`, a single date-sortable folder).
 //!
 //! Game names come from Steam; Organimizer is not affiliated with Valve.
 
@@ -86,9 +87,11 @@ pub struct FolderOptions {
     /// Build folders inside the scanned folder (true) or `dest`.
     pub in_place: bool,
     pub dest: PathBuf,
-    /// A folder named after the game (on by default).
+    /// Include the game name in the folder template (on by default).
     pub game_folder: bool,
-    /// A `YYYY` folder (optional).
+    /// Prefix the folder with `{YYYY}_{MM}` so names sort by date (on by default).
+    pub date_prefix: bool,
+    /// A `YYYY` folder (optional; kept for tests / 3.1.0 layouts).
     pub year_folder: bool,
     /// A `Month YYYY` folder, same wording as the Organize tab (optional).
     pub month_folder: bool,
@@ -105,6 +108,7 @@ impl Default for FolderOptions {
             in_place: true,
             dest: PathBuf::new(),
             game_folder: true,
+            date_prefix: true,
             year_folder: false,
             month_folder: false,
             filename_template: DEFAULT_FILENAME_TEMPLATE.to_string(),
@@ -114,10 +118,9 @@ impl Default for FolderOptions {
 }
 
 impl FolderOptions {
-    /// Fill `folder_template` from the Game / Year / Month flags (tests / INI upgrade).
+    /// Fill `folder_template` from the Game folder / Date prefix flags.
     pub fn sync_folder_template(&mut self) {
-        self.folder_template =
-            game_template::folder_template_from_flags(self.game_folder, self.year_folder, self.month_folder);
+        self.folder_template = game_template::folder_template_from_flags(self.game_folder, self.date_prefix);
     }
 }
 
@@ -260,16 +263,20 @@ pub fn highest_existing_number(game: &str, dirs: &[&Path]) -> u32 {
 }
 
 /// Preview rows for image files that are Steam screenshots. Other files are
-/// ignored. `names` is the cache (app id → name); missing / empty names
-/// become amber rows.
-pub fn analyze_files(files: &[PathBuf], names: &HashMap<u32, String>) -> Vec<Row> {
+/// ignored. `names` is the cache; missing / empty names become amber rows.
+pub fn analyze_files(files: &[PathBuf], names: &GameCache) -> Vec<Row> {
     let mut rows = Vec::new();
     for f in files {
         let Some(name) = f.file_name().and_then(|n| n.to_str()) else { continue };
         let Some(shot) = parse_steam_name(name) else { continue };
         let (game, conf, why) = match names.get(&shot.app_id) {
-            Some(n) if !n.trim().is_empty() => {
-                (n.trim().to_string(), Confidence::High, format!("Cached name for Steam app {}", shot.app_id))
+            Some(e) if !e.name.trim().is_empty() => {
+                let why = match e.source {
+                    NameSource::User => format!("Name you typed for Steam app {}", shot.app_id),
+                    NameSource::Steam => format!("Steam name for app {}", shot.app_id),
+                    NameSource::Cached => format!("Cached name for Steam app {}", shot.app_id),
+                };
+                (e.name.trim().to_string(), Confidence::High, why)
             }
             Some(_) => (
                 String::new(),
@@ -415,12 +422,120 @@ fn search_dirs(root: &Path, opts: &FolderOptions) -> Vec<PathBuf> {
 }
 
 // ---------------------------------------------------------------------------
-// Cache (plain JSON object: "270880" -> "American Truck Simulator")
+// Cache (id → CacheEntry; still reads old plain "id": "name" JSON)
 // ---------------------------------------------------------------------------
+
+/// Where a cached name came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameSource {
+    /// Written after a successful Steam store lookup.
+    Steam,
+    /// A name the user typed or edited (Steam must not overwrite it).
+    User,
+    /// Loaded from an older plain-string cache; source is not known.
+    Cached,
+}
+
+impl NameSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            NameSource::Steam => "Steam lookup",
+            NameSource::User => "User-edited",
+            NameSource::Cached => "Cached",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            NameSource::Steam => "steam",
+            NameSource::User => "user",
+            NameSource::Cached => "cached",
+        }
+    }
+
+    fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "steam" => NameSource::Steam,
+            "user" => NameSource::User,
+            _ => NameSource::Cached,
+        }
+    }
+}
+
+/// One entry in `steam-games.json`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CacheEntry {
+    pub name: String,
+    pub source: NameSource,
+    /// Steam's store name, kept so a user edit can be restored.
+    pub steam_name: Option<String>,
+}
+
+impl CacheEntry {
+    pub fn legacy(name: String) -> Self {
+        CacheEntry { name, source: NameSource::Cached, steam_name: None }
+    }
+
+    pub fn from_steam(name: String) -> Self {
+        let steam_name = Some(name.clone());
+        CacheEntry { name, source: NameSource::Steam, steam_name }
+    }
+
+    pub fn can_restore_steam(&self) -> bool {
+        self.steam_name.as_ref().is_some_and(|s| !s.is_empty() && *s != self.name)
+    }
+}
+
+impl From<String> for CacheEntry {
+    fn from(name: String) -> Self {
+        CacheEntry::legacy(name)
+    }
+}
+
+impl From<&str> for CacheEntry {
+    fn from(name: &str) -> Self {
+        CacheEntry::legacy(name.to_string())
+    }
+}
+
+/// The id → entry map kept in `steam-games.json`.
+pub type GameCache = HashMap<u32, CacheEntry>;
+
+fn parse_cache_entry(val: &Value) -> CacheEntry {
+    match val {
+        Value::String(s) => CacheEntry::legacy(s.clone()),
+        Value::Null => CacheEntry::legacy(String::new()),
+        Value::Object(o) => {
+            let name = o.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let source = o.get("source").and_then(|v| v.as_str()).map(NameSource::parse).unwrap_or(NameSource::Cached);
+            let steam_name = o
+                .get("steam_name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or_else(|| if source == NameSource::Steam && !name.is_empty() { Some(name.clone()) } else { None });
+            CacheEntry { name, source, steam_name }
+        }
+        other => CacheEntry::legacy(other.to_string().trim_matches('"').to_string()),
+    }
+}
+
+fn cache_entry_to_value(e: &CacheEntry) -> Value {
+    let mut o = Map::new();
+    o.insert("name".into(), Value::String(e.name.clone()));
+    o.insert("source".into(), Value::String(e.source.key().to_string()));
+    if let Some(s) = &e.steam_name
+        && !s.is_empty()
+    {
+        o.insert("steam_name".into(), Value::String(s.clone()));
+    }
+    Value::Object(o)
+}
 
 /// Load the id → name map. A missing or empty file is an empty map.
 /// Invalid JSON is an error so a typo in a hand-edited file is reported.
-pub fn load_cache(path: &Path) -> Result<HashMap<u32, String>, String> {
+pub fn load_cache(path: &Path) -> Result<GameCache, String> {
     if !path.exists() {
         return Ok(HashMap::new());
     }
@@ -428,7 +543,7 @@ pub fn load_cache(path: &Path) -> Result<HashMap<u32, String>, String> {
     parse_cache(&text)
 }
 
-pub fn parse_cache(text: &str) -> Result<HashMap<u32, String>, String> {
+pub fn parse_cache(text: &str) -> Result<GameCache, String> {
     let t = text.trim();
     if t.is_empty() {
         return Ok(HashMap::new());
@@ -438,25 +553,21 @@ pub fn parse_cache(text: &str) -> Result<HashMap<u32, String>, String> {
     let mut out = HashMap::new();
     for (k, val) in obj {
         let id: u32 = k.parse().map_err(|_| format!("Not a Steam app id: {k}"))?;
-        let name = match val {
-            Value::String(s) => s.clone(),
-            Value::Null => String::new(),
-            other => other.to_string().trim_matches('"').to_string(),
-        };
-        out.insert(id, name);
+        out.insert(id, parse_cache_entry(val));
     }
     Ok(out)
 }
 
 /// Write the cache as pretty-printed JSON (user-editable). Atomic: temp file
 /// then rename, previous copy kept as `steam-games.json.bak`.
-pub fn save_cache(path: &Path, names: &HashMap<u32, String>) -> Result<(), String> {
+pub fn save_cache(path: &Path, names: &GameCache) -> Result<(), String> {
     let mut keys: Vec<u32> = names.keys().copied().collect();
     keys.sort_unstable();
     let mut map = Map::new();
     for id in keys {
-        let name = names.get(&id).cloned().unwrap_or_default();
-        map.insert(id.to_string(), Value::String(name));
+        if let Some(e) = names.get(&id) {
+            map.insert(id.to_string(), cache_entry_to_value(e));
+        }
     }
     let text = serde_json::to_string_pretty(&Value::Object(map)).map_err(|e| e.to_string())? + "\n";
     if let Some(dir) = path.parent() {
@@ -474,6 +585,88 @@ pub fn save_cache(path: &Path, names: &HashMap<u32, String>) -> Result<(), Strin
         format!("Cannot replace {}: {e}", path.display())
     })?;
     Ok(())
+}
+
+/// Record a user-typed name. Marks the entry User-edited so a later Steam
+/// lookup will not overwrite it. If the previous name came from Steam, it is
+/// kept as `steam_name` for Restore.
+pub fn set_user_name(cache: &mut GameCache, id: u32, name: &str) {
+    let name = sanitize_game_name(name);
+    cache
+        .entry(id)
+        .and_modify(|e| {
+            if e.source == NameSource::Steam && e.steam_name.is_none() {
+                e.steam_name = Some(e.name.clone());
+            }
+            e.name = name.clone();
+            e.source = NameSource::User;
+        })
+        .or_insert(CacheEntry { name, source: NameSource::User, steam_name: None });
+}
+
+/// Record a Steam store name. Returns `false` and does not change `name` when
+/// the entry is already user-edited (the Steam title is stored as
+/// `steam_name` if it was missing).
+pub fn set_steam_name(cache: &mut GameCache, id: u32, name: &str) -> bool {
+    let name = sanitize_game_name(name);
+    match cache.get_mut(&id) {
+        Some(e) if e.source == NameSource::User => {
+            if e.steam_name.is_none() && !name.is_empty() {
+                e.steam_name = Some(name);
+            }
+            false
+        }
+        Some(e) => {
+            e.name = name.clone();
+            e.source = NameSource::Steam;
+            e.steam_name = Some(name);
+            true
+        }
+        None => {
+            cache.insert(id, CacheEntry::from_steam(name));
+            true
+        }
+    }
+}
+
+/// Put `steam_name` back as the current name and mark the source Steam.
+/// Returns `false` when there is no stored Steam name.
+pub fn restore_steam_name(cache: &mut GameCache, id: u32) -> bool {
+    let Some(e) = cache.get_mut(&id) else { return false };
+    let Some(steam) = e.steam_name.clone().filter(|s| !s.is_empty()) else { return false };
+    e.name = steam;
+    e.source = NameSource::Steam;
+    true
+}
+
+/// Warnings for a name the user is typing in the catalog (same rules as
+/// [`sanitize_game_name`]; the name is never blocked).
+pub fn catalog_name_warnings(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        out.push("Type a game name.".into());
+        return out;
+    }
+    if trimmed.chars().any(|c| crate::rename::is_illegal_char(c) || c.is_control()) {
+        out.push(
+            "Characters not allowed in Windows names (< > : \" / \\ | ? * and control characters) are replaced with _."
+                .into(),
+        );
+    }
+    if trimmed.ends_with('.') || trimmed.ends_with(' ') {
+        out.push("Trailing dots and spaces are removed (Windows rule).".into());
+    }
+    if crate::rename::is_reserved_device_name(trimmed) {
+        out.push("A Windows device name (CON, NUL, COM1 …) gets a “_” appended.".into());
+    }
+    if crate::rename::utf16_len(trimmed) > crate::rename::MAX_NAME_UTF16 {
+        out.push(format!("A name longer than {} characters is shortened.", crate::rename::MAX_NAME_UTF16));
+    }
+    if sanitize_game_name(raw).is_empty() {
+        out.push("That name is empty after cleaning.".into());
+    }
+    out
 }
 
 /// Path of `steam-games.json` beside the current Organimizer.ini.
@@ -530,7 +723,7 @@ pub fn fetch_game_name(_app_id: u32) -> Result<Option<String>, String> {
 
 /// Ids in `wanted` that are not already in the cache (cache wins; never
 /// re-query a cached id, even if its name is empty).
-pub fn uncached_ids(wanted: &[u32], cache: &HashMap<u32, String>) -> Vec<u32> {
+pub fn uncached_ids(wanted: &[u32], cache: &GameCache) -> Vec<u32> {
     let mut v: Vec<u32> = wanted.iter().copied().filter(|id| !cache.contains_key(id)).collect();
     v.sort_unstable();
     v.dedup();
@@ -609,24 +802,27 @@ mod tests {
         m.insert(570, "Dota 2".into());
         save_cache(&p, &m).unwrap();
         let back = load_cache(&p).unwrap();
-        assert_eq!(back.get(&270880).map(String::as_str), Some("American Truck Simulator"));
-        assert_eq!(back.get(&570).map(String::as_str), Some("Dota 2"));
+        assert_eq!(back.get(&270880).map(|e| e.name.as_str()), Some("American Truck Simulator"));
+        assert_eq!(back.get(&570).map(|e| e.name.as_str()), Some("Dota 2"));
+        assert_eq!(back.get(&270880).unwrap().source, NameSource::Cached);
         let text = fs::read_to_string(&p).unwrap();
         assert!(text.contains("\"270880\""));
+        assert!(text.contains("\"source\""));
         // second write keeps a bak
         m.insert(440, "Team Fortress 2".into());
         save_cache(&p, &m).unwrap();
         assert!(p.with_extension("json.bak").exists());
         assert_eq!(load_cache(&d.path().join("missing.json")).unwrap().len(), 0);
         let parsed = parse_cache("{\"270880\":\"ATS\",\"570\":null}\n").unwrap();
-        assert_eq!(parsed.get(&270880).unwrap(), "ATS");
-        assert_eq!(parsed.get(&570).unwrap(), "");
+        assert_eq!(parsed.get(&270880).unwrap().name, "ATS");
+        assert_eq!(parsed.get(&270880).unwrap().source, NameSource::Cached);
+        assert_eq!(parsed.get(&570).unwrap().name, "");
         assert!(parse_cache("{not json").is_err());
         assert!(uncached_ids(&[270880, 10, 10], &back).contains(&10));
         assert!(!uncached_ids(&[270880, 10], &back).contains(&270880));
         // empty cached name still counts as cached (never re-query)
         let mut empty = HashMap::new();
-        empty.insert(99, String::new());
+        empty.insert(99, String::new().into());
         assert!(uncached_ids(&[99], &empty).is_empty());
     }
 
@@ -680,8 +876,8 @@ mod tests {
             plan.items[1].dest_path.file_name().unwrap().to_str().unwrap(),
             "American Truck Simulator 20261121 005.png"
         );
-        // dest is the game folder
-        assert_eq!(plan.items[0].dest_dir.file_name().unwrap(), "American Truck Simulator");
+        // dest is the default date-prefixed game folder
+        assert_eq!(plan.items[0].dest_dir.file_name().unwrap(), "2026_11 American Truck Simulator");
         assert!(plan.items.iter().all(|i| i.status == Status::Move));
         // existing 001/003 were not chosen and still exist
         assert!(root.join("American Truck Simulator/American Truck Simulator 20260102 003.png").exists());
@@ -773,7 +969,7 @@ mod tests {
             game_folder: true,
             year_folder: true,
             month_folder: true,
-            folder_template: game_template::folder_template_from_flags(true, true, true),
+            folder_template: game_template::legacy_nested_folder_template(true, true, true),
             ..FolderOptions::default()
         };
         let plan = build_plan(root, &rows, &opts);
@@ -796,7 +992,7 @@ mod tests {
             month_folder: true,
             game_folder: false,
             year_folder: false,
-            folder_template: game_template::folder_template_from_flags(false, false, true),
+            folder_template: game_template::legacy_nested_folder_template(false, false, true),
             ..FolderOptions::default()
         };
         let shot = shot("1_20260305120000_1.png");
@@ -829,5 +1025,68 @@ mod tests {
         assert!(plan.items[0].dest_path.ends_with("Dota 2 0004.png"));
         // existing 0003 must remain
         assert!(root.join("Dota 2 0003.png").is_file());
+    }
+
+    #[test]
+    fn default_folder_is_date_prefixed_flat() {
+        let opts = FolderOptions::default();
+        assert_eq!(opts.folder_template, "{YYYY}_{MM} {game}");
+        assert!(opts.game_folder && opts.date_prefix);
+        let shot = shot("270880_20261121133319_1.png");
+        let dir = dest_dir(
+            Path::new(r"D:\Shots"),
+            &shot,
+            "American Truck Simulator",
+            &opts,
+            Path::new(r"D:\Shots\270880_20261121133319_1.png"),
+        );
+        assert_eq!(dir, Path::new(r"D:\Shots").join("2026_11 American Truck Simulator"));
+    }
+
+    #[test]
+    fn cache_parses_object_form_and_protects_user_edits() {
+        let json = r#"{
+            "570": {"name": "Dota", "source": "user", "steam_name": "Dota 2"},
+            "270880": {"name": "American Truck Simulator", "source": "steam"}
+        }"#;
+        let mut cache = parse_cache(json).unwrap();
+        assert_eq!(cache.get(&570).unwrap().name, "Dota");
+        assert_eq!(cache.get(&570).unwrap().source, NameSource::User);
+        assert_eq!(cache.get(&570).unwrap().steam_name.as_deref(), Some("Dota 2"));
+        assert!(cache.get(&570).unwrap().can_restore_steam());
+        assert_eq!(cache.get(&270880).unwrap().source, NameSource::Steam);
+        assert!(!cache.get(&270880).unwrap().can_restore_steam());
+        assert_eq!(cache.get(&270880).unwrap().steam_name.as_deref(), Some("American Truck Simulator"));
+        assert!(!set_steam_name(&mut cache, 570, "Dota 2"));
+        assert_eq!(cache.get(&570).unwrap().name, "Dota");
+        assert!(set_steam_name(&mut cache, 270880, "ATS Official"));
+        assert_eq!(cache.get(&270880).unwrap().name, "ATS Official");
+        set_user_name(&mut cache, 270880, "ATS");
+        assert_eq!(cache.get(&270880).unwrap().source, NameSource::User);
+        assert_eq!(cache.get(&270880).unwrap().steam_name.as_deref(), Some("ATS Official"));
+        assert!(!set_steam_name(&mut cache, 270880, "American Truck Simulator"));
+        assert_eq!(cache.get(&270880).unwrap().name, "ATS");
+        assert!(restore_steam_name(&mut cache, 270880));
+        assert_eq!(cache.get(&270880).unwrap().name, "ATS Official");
+        assert_eq!(cache.get(&270880).unwrap().source, NameSource::Steam);
+        cache.remove(&570);
+        assert!(cache.get(&570).is_none());
+        assert!(uncached_ids(&[570], &cache).contains(&570));
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("steam-games.json");
+        save_cache(&p, &cache).unwrap();
+        let text = fs::read_to_string(&p).unwrap();
+        assert!(text.contains("\"source\": \"steam\""));
+        assert!(text.contains("steam_name"));
+        let back = load_cache(&p).unwrap();
+        assert_eq!(back.get(&270880).unwrap().name, "ATS Official");
+        assert!(load_cache(&d.path().join("nope.json")).unwrap().is_empty());
+        assert!(parse_cache("").unwrap().is_empty());
+        assert!(catalog_name_warnings("Dota 2").is_empty());
+        let w = catalog_name_warnings("Game: A/B");
+        assert!(w.iter().any(|s| s.contains("replaced with _")));
+        assert_eq!(sanitize_game_name("Game: A/B"), "Game_ A_B");
+        assert!(catalog_name_warnings("   ").iter().any(|s| s.contains("Type a game name")));
+        assert!(catalog_name_warnings("NUL").iter().any(|s| s.contains("device name")));
     }
 }

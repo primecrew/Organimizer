@@ -36,7 +36,7 @@ Three tabs sit under the header:
 
 - **Organize** — the PhotoSorter pipeline: rename rules, then optional date folders. See [Organize](organize.md).
 - **Movies & TV** — scan a folder of movies or episodes, check proposals, then rename in place or build the media-server folders. See [Movies & TV](movies-and-tv.md).
-- **Game Screenshots** — scan a folder of Steam screenshots, check the game names and new file names, then rename in place or sort into Game / Year / Month folders. See [Game Screenshots](game-screenshots.md).
+- **Game Screenshots** — scan a folder of Steam screenshots, check the game names and new file names, then rename in place or sort into date-prefixed game folders (default `2026_11 GameName`). **Game catalog…** lists every cached game even when no folder is scanned. See [Game Screenshots](game-screenshots.md).
 
 ![The Organize tab after choosing a folder. Browse, Recent and Favorites are at the top, the rule list in the middle, date-folder options under step 3, and a live preview of current and new names at the bottom.](images/organize-tab.png)
 

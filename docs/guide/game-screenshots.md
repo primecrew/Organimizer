@@ -4,7 +4,7 @@
 
 The **Game Screenshots** tab (3.1.1) renames Steam screenshots and, if you want, sorts them into folders. File and folder names come from templates you can edit, using the same token style as [Organize](organize.md) folder names. It uses the same preview, Apply confirmation and undo log as [Movies & TV](movies-and-tv.md).
 
-![The Game Screenshots tab before a scan. The header shows Organimizer 3.1.1. Three tabs sit under the header: Organize, Movies & TV, and Game Screenshots (selected). Step 1 is an empty Source row with Browse, Recent and Include subfolders. Step 2 is Full sort, destination Inside source folder, folder options Game folder (on), Year and Month, plus filename and folder template fields with live examples. The empty table area invites you to choose a folder and click Scan.](images/game-screenshots-tab.png)
+![The Game Screenshots tab before a scan. The header shows Organimizer 3.1.1. Three tabs sit under the header: Organize, Movies & TV, and Game Screenshots (selected). Step 1 is an empty Source row with Browse, Recent and Include subfolders. Step 2 is Full sort, destination Inside source folder, folder options Game folder and Date prefix (both on), plus filename and folder template fields. The folder template default is {YYYY}_{MM} {game}, with a live example 2026_11 American Truck Simulator. The empty table area invites you to choose a folder and click Scan.](images/game-screenshots-tab.png)
 
 ## What it picks up
 
@@ -20,15 +20,27 @@ Organimizer looks up the app id on Steam's public store listing:
 
 `https://store.steampowered.com/api/appdetails?appids=<id>`
 
-No Steam API key is used. Requests run in the background, one id at a time, with a short pause and a User-Agent that names Organimizer. Results are saved in `steam-games.json` next to `Organimizer.ini`, as a plain map of id to name that you can edit in any text editor.
+No Steam API key is used. Requests run in the background, one id at a time, with a short pause and a User-Agent that names Organimizer. Results are saved in `steam-games.json` next to `Organimizer.ini`. You can browse the whole file in **Game catalog…**, and you can still edit the JSON in any text editor. Older files that are a plain map of id to name are still read; when Organimizer writes the file, each entry is an object with `name`, `source`, and, when known, `steam_name`. A previous copy is kept as `steam-games.json.bak`.
 
-- If an id is already in that file, Organimizer **never asks Steam again** — the cached name wins, even if you leave it blank.
+- If an id is already in that file, Organimizer **never asks Steam again** — the cached name wins, even if you leave it blank. A name you marked as user-edited is never overwritten by a later Steam lookup.
 - A successful lookup fills the game name, turns the row green and ticks it.
-- If Steam has no listing, or the request fails, the row stays **amber and unticked**. Type a name in the Game column (or use **Edit game names…**); that name is saved to `steam-games.json` and the row can be included.
+- If Steam has no listing, or the request fails, the row stays **amber and unticked**. Type a name in the Game column, use **Edit game names…**, or rename the entry in **Game catalog…**; that name is saved to `steam-games.json` and the row can be included.
 
-**Edit game names…** lists the Steam app ids found in the current folder, with an editable name for each. Save writes the JSON and rebuilds the preview.
+**Edit game names…** lists the Steam app ids found in the current folder, with an editable name for each. Save writes the JSON, marks those names user-edited, and rebuilds the preview. For the whole cache — including when no folder is scanned — use **Game catalog…**.
 
 Game names come from Steam's public store listing, as-is. Organimizer is not affiliated with, endorsed by, or sponsored by Valve Corporation. Steam and the Steam logo are trademarks of Valve Corporation in the U.S. and/or other countries.
+
+## Game catalog
+
+**Game catalog…** (on the Game Screenshots tab, and under **Tools**) is always available, even when no folder is picked or scanned. It lists every entry in `steam-games.json`: App ID, Name, and Source (Steam lookup, User-edited, or Cached — for names loaded from an older plain-string file).
+
+- A search box filters the list; click a column heading to sort. The count shows how many games are in the file, or “Showing 3 of 12” when a filter is on.
+- The list is view-only until you click **Rename** on a row. Save uses the same character rules as the rest of this tab (illegal characters become `_`; nothing is blocked). A renamed entry is marked **User-edited**, so a later Steam lookup will not overwrite it. If the previous name came from Steam, **Restore Steam name** puts that title back.
+- **Delete** asks for confirmation and removes the cache entry only — screenshot files are never deleted. After a delete, scanning that game again can look the name up on Steam.
+- **Open file location** shows `steam-games.json` in Explorer (or its folder, if the file is not there yet).
+- If the file is missing or empty, the window says **No games cached yet**. Invalid JSON is reported instead of silently ignored.
+
+![The Game catalog window in dark mode, listing cached Steam games with App ID, Name and Source columns, a search box, a game count, and Open file location. One row is marked User-edited and shows Rename, Restore Steam name and Delete.](images/game-screenshots-catalog.png)
 
 ## Filename and folder templates
 
@@ -51,16 +63,16 @@ The default filename is `{game} {YYYY}{MM}{DD} {n}`, which is the same `GameName
 
 **Folder template.** This becomes the subfolders under the destination (Full sort only). Levels are separated by `{/}` or by a typed `\`. Those two are equivalent: `{game}{/}{YYYY}` and `{game}\{YYYY}` both make `American Truck Simulator\2026`. A typed `/` is **not** a separator — it is an illegal character and is replaced with `_` (with a warning to use `{/}` or `\`).
 
-The default folder template is `{game}` (Game folder on, Year and Month off). An empty folder template means no extra folders; files go in the destination itself. **Rename only** hides the folder template and leaves each file where it is.
+The default folder template is `{YYYY}_{MM} {game}` (Game folder and Date prefix on). That is a single folder that sorts by date in Explorer, for example `2026_11 American Truck Simulator`. An empty folder template means no extra folders; files go in the destination itself. **Rename only** hides the folder template and leaves each file where it is.
 
-The **Game folder**, **Year** and **Month** checkboxes edit the folder template:
+The **Game folder** and **Date prefix** checkboxes edit the folder template:
 
-- Game only: `{game}`
-- Game + Year: `{game}{/}{YYYY}` → `American Truck Simulator\2026`
-- Year + Month: `{YYYY}{/}{MMMM} {YYYY}` → `2026\November 2026`
-- Game + Year + Month: `{game}{/}{YYYY}{/}{MMMM} {YYYY}` → `American Truck Simulator\2026\November 2026`
+- Both on (the default): `{YYYY}_{MM} {game}` → `2026_11 American Truck Simulator`
+- Game folder only: `{game}` → `American Truck Simulator`
+- Date prefix only: `{YYYY}_{MM}` → `2026_11`
+- Both off: no extra folders
 
-Month folders use `Month YYYY`, the same wording as the Organize tab. Editing the template text by hand overrides the checkboxes; they follow it when the path is made of those usual parts.
+You can still type a nested layout by hand, for example `{game}{/}{YYYY}{/}{MMMM} {YYYY}` → `American Truck Simulator\2026\November 2026`. Month folders use `Month YYYY`, the same wording as the Organize tab. The checkboxes follow the template when it is one of the four layouts above; otherwise the text you typed wins. **Reset** restores `{YYYY}_{MM} {game}` and turns Game folder and Date prefix on.
 
 The destination is **Inside source folder** (default) or a folder you choose, the same choice as Movies & TV (one destination path, not two library roots).
 
@@ -145,9 +157,13 @@ If the filename template has no `{n}` and no time token (`{HH}`, `{mm}` or `{ss}
 Default filename and folder, American Truck Simulator, 21 November 2026 13:33:19, first shot:
 
 - Filename `{game} {YYYY}{MM}{DD} {n}` → `American Truck Simulator 20261121 001.png`
+- Folder `{YYYY}_{MM} {game}` (the default) → `2026_11 American Truck Simulator\American Truck Simulator 20261121 001.png`
+
+Game folder only (Date prefix off):
+
 - Folder `{game}` → `American Truck Simulator\American Truck Simulator 20261121 001.png`
 
-Tick Year and Month as well:
+A nested layout you type yourself:
 
 - Folder `{game}{/}{YYYY}{/}{MMMM} {YYYY}` → `American Truck Simulator\2026\November 2026\American Truck Simulator 20261121 001.png`
 
@@ -174,7 +190,7 @@ A reserved folder name:
 
 - Folder `CON` warns about the device name and becomes `CON_`
 
-![The Game Screenshots tab with the filename and folder templates visible. Filename is the default {game} {YYYY}{MM}{DD} {n}, with a live example American Truck Simulator 20261121 001.png. Year and Month are ticked, so the folder template is {game}{/}{YYYY}{/}{MMMM} {YYYY} and the example reads American Truck Simulator \ 2026 \ November 2026. Reset buttons sit next to both fields.](images/game-screenshots-templates.png)
+![The Game Screenshots tab with the filename and folder templates visible. Filename is the default {game} {YYYY}{MM}{DD} {n}, with a live example American Truck Simulator 20261121 001.png. Game folder and Date prefix are on, so the folder template is the default {YYYY}_{MM} {game} and the example reads 2026_11 American Truck Simulator. Reset buttons sit next to both fields.](images/game-screenshots-templates.png)
 
 ## Preview, Apply and Undo
 
