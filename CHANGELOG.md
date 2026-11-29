@@ -4,6 +4,16 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.0.8 – offline user guide with screenshots (branch `v3-organimizer`, not released yet)
+- **Help › User Guide** (F1) opens an offline HTML guide next to the program
+  (`docs\index.html`), with dark-mode screenshots, the same way Encode FFS
+  does. The installer and portable zip ship the guide. If that copy is
+  missing, the app opens the online guide on GitHub. **Movies & TV naming…**
+  and the TMDB key link open the matching guide pages.
+- The guide covers rename rules and presets (with worked examples), the
+  Movies & TV tab (Rename only, Full sort, folder fixes, Episode titles,
+  amber and red rows, subtitle flags, undo) and photo/video sorting.
+
 ## 3.0.7 – SDH/forced subtitle detection, Movies & TV tab (branch `v3-organimizer`, not released yet)
 - Subtitles that have no SDH / forced flag in the file name are read (first 2 MB;
   UTF-8, UTF-16 or Windows-1252). A track is tagged `.sdh` when at least 10 cues

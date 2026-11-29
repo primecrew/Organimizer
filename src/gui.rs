@@ -1833,20 +1833,22 @@ impl App {
                 });
                 ui.menu_button("Help", |ui| {
                     if ui
-                        .add(egui::Button::new("Help").shortcut_text("F1"))
-                        .on_hover_text(format!("Open {} (or {})", desktop::HELP_NAME, desktop::README_NAME))
+                        .add(egui::Button::new("User Guide").shortcut_text("F1"))
+                        .on_hover_text(
+                            "Open the user guide: the copy that came with the app (docs folder next to the program), or the online guide on GitHub.",
+                        )
                         .clicked()
                     {
                         ui.close();
                         self.open_help();
                     }
                     if ui
-                        .button("Plex naming conventions…")
-                        .on_hover_text("Opens HELP.md at the Plex tab chapter (naming movies, TV, extras)")
+                        .button("Movies & TV naming…")
+                        .on_hover_text("Opens the user guide at the Movies & TV chapter (naming, Rename only, Full sort, subtitles)")
                         .clicked()
                     {
                         ui.close();
-                        self.open_help();
+                        self.open_guide_page("movies-and-tv");
                     }
                     if ui.button("About Organimizer…").on_hover_text("Version, publisher and build notes").clicked() {
                         ui.close();
@@ -1882,19 +1884,31 @@ impl App {
     }
 
     fn open_help(&mut self) {
+        self.open_guide(None);
+    }
+
+    fn open_guide_page(&mut self, page: &str) {
+        self.open_guide(Some(page));
+    }
+
+    /// Open the offline user guide (or one page of it). If the copy next to
+    /// the exe is missing, open the online guide on GitHub.
+    fn open_guide(&mut self, page: Option<&str>) {
         let Some(dir) = settings::exe_dir() else {
-            self.dialog = Some(Dialog::HelpMissing(PathBuf::from(desktop::HELP_NAME)));
+            if desktop::open_known_url(desktop::USER_GUIDE_URL).is_ok() {
+                self.status = "Opened the online user guide".into();
+            } else {
+                self.dialog = Some(Dialog::HelpMissing(PathBuf::from("docs").join("index.html")));
+            }
             return;
         };
-        match desktop::find_help(&dir) {
+        let found = match page {
+            Some(p) => desktop::find_guide_page(&dir, p),
+            None => desktop::find_help(&dir),
+        };
+        match found {
             Ok(p) => match desktop::open_text_file(&p) {
-                Ok(()) => {
-                    self.status = if self.mode == Mode::Plex {
-                        format!("Opened {} - see the Plex tab chapter in Contents", p.display())
-                    } else {
-                        format!("Opened {}", p.display())
-                    };
-                }
+                Ok(()) => self.status = format!("Opened {}", p.display()),
                 Err(e) => {
                     let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     self.dialog = Some(Dialog::Message {
@@ -1903,7 +1917,13 @@ impl App {
                     })
                 }
             },
-            Err(p) => self.dialog = Some(Dialog::HelpMissing(p)),
+            Err(p) => {
+                if desktop::open_known_url(desktop::USER_GUIDE_URL).is_ok() {
+                    self.status = "Opened the online user guide".into();
+                } else {
+                    self.dialog = Some(Dialog::HelpMissing(p));
+                }
+            }
         }
     }
 
@@ -3289,7 +3309,7 @@ impl App {
             tmdb_id_tag: self.s.plex.tmdb_id_tag,
             show_key: draft.show_key,
         };
-        let mut open_help = false;
+        let mut open_lookup_guide = false;
         let mut open_url: Option<&'static str> = None;
         let mut save = false;
         let mut close = false;
@@ -3422,11 +3442,11 @@ impl App {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("No key yet? It is free:").small());
                         if ui
-                            .link(RichText::new("How to get a TMDB API key (Help, F1)").small())
-                            .on_hover_text("Opens HELP.md - section “Getting a TMDB API key”, step by step")
+                            .link(RichText::new("How to get a TMDB API key (User Guide)").small())
+                            .on_hover_text("Opens the user guide at “Getting a TMDB API key”")
                             .clicked()
                         {
-                            open_help = true;
+                            open_lookup_guide = true;
                         }
                         ui.label(RichText::new("·").small());
                         if ui.link(RichText::new("TMDB API settings page").small()).on_hover_text(organimizer::tmdb::API_SETTINGS_URL).clicked() {
@@ -3496,8 +3516,8 @@ impl App {
         if reset_layout {
             self.reset_layout(ctx);
         }
-        if open_help {
-            self.open_help();
+        if open_lookup_guide {
+            self.open_guide_page("lookup");
         }
         if let Some(u) = open_url
             && let Err(e) = desktop::open_known_url(u)
@@ -3873,13 +3893,11 @@ impl App {
                     });
                 }
                 Dialog::HelpMissing(p) => {
-                    ui.heading("Help file not found");
+                    ui.heading("User guide not found");
                     ui.add_space(4.0);
-                    ui.label(format!(
-                        "{} and {} ship in the Organimizer zip and should sit next to Organimizer.exe:",
-                        desktop::HELP_NAME,
-                        desktop::README_NAME
-                    ));
+                    ui.label(
+                        "The user guide ships in the Organimizer zip as a docs folder next to Organimizer.exe (docs\\index.html):",
+                    );
                     ui.label(RichText::new(p.display().to_string()).monospace().small());
                     ui.add_space(8.0);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

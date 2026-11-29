@@ -1,0 +1,72 @@
+# Options, safety and shortcuts
+
+[Back to the guide](README.md)
+
+## Options
+
+**Tools › Options…** (or an **Options…** button on the Organize tab) opens the Options window. Appearance applies at once. Everything else needs **Save**. **Close** or Esc discards unsaved changes. Save is disabled while Apply or Undo is running.
+
+![The Options window, with Appearance at the top (theme and text size), then file types, TMDB lookup and date-detection priority, and Save / Close at the bottom.](images/options.png)
+
+### Appearance
+
+Theme: **Dark**, **Light**, or **Follow system** (the Windows app color setting), and the text size. The Light / Dark button in the top-right corner of the main window is a quick switch. **Reset window layout** restores the default window size and position, column widths and open or collapsed sections.
+
+The screenshots in this guide were taken in **Dark** theme.
+
+### File types
+
+The editable extension list for images, videos and the other groups, comma-separated, case-insensitive. **Reset to defaults** restores the built-in list. Protected types you type by mistake are ignored, listed in amber, and never touched.
+
+**Custom file types** are the extensions used when File types is set to *Custom list*.
+
+### TMDB lookup
+
+On or off (off by default), your TMDB key (hidden; **Show** to check it), title language, whether to add `{tmdb-ID}` to the folder name, and a link to [Getting a TMDB API key](lookup.md#getting-a-tmdb-api-key). Details are on that page.
+
+### Date detection
+
+The Auto priority order, used when Date source is **Auto** and by the **Insert date** rule. Move sources up or down; untick one to skip it (at least one stays on). First match wins.
+
+## Folder blacklist
+
+**Tools › Folder Blacklist…** lists system folders that can never be chosen or scanned. You can add your own paths. This is a safety net, not a way to hide files from the preview of a folder you already opened.
+
+## Portable or installed
+
+- **Portable zip:** settings are kept in `Organimizer.ini` next to `Organimizer.exe`.
+- **Installed with setup:** settings are kept in `%APPDATA%\PrimeCrew Software\Organimizer\Organimizer.ini`. The Start Menu shortcut is *PrimeCrew Software › Organimizer*.
+- Either way, undo logs (`Organimizer-undo-*.json`) are written into the folder you sorted or scanned.
+
+**Tools › Open Settings Folder** and **Open Undo Log Folder** jump to those locations.
+
+## Safety
+
+- Only the file types you choose are touched, and protected files never.
+- Nothing is overwritten or deleted. Name clashes get ` (1)`, ` (2)`, …
+- The preview always comes first, and every Apply can be undone.
+- The folder you chose as a Movies & TV source is never renamed (it holds the undo log). Empty folders are left in place.
+
+## Troubleshooting
+
+- **Windows SmartScreen:** the exe is not code-signed, so Windows may show “Windows protected your PC” on first run. Click **More info › Run anyway** after checking the SHA-256 published with the release.
+- **“Folder not allowed”:** the folder is on the blacklist (**Tools › Folder Blacklist**).
+- **TMDB says the key is not valid (401):** copy the key again from [TMDB’s API settings](https://www.themoviedb.org/settings/api) and paste it into Tools › Options.
+- **A movie is detected as something else:** click its name in the Movies & TV table and correct the type and title, or untick it.
+- **User guide not found:** put the `docs` folder (with `index.html`) next to `Organimizer.exe`, or use the [online guide](https://github.com/primecrew/organimizer/blob/v3-organimizer/docs/v3/USER-GUIDE.md).
+
+## Keyboard shortcuts
+
+| Key | Action |
+| --- | --- |
+| Ctrl+N | New Project |
+| Ctrl+O | Open Folder… |
+| F1 | User Guide (this guide; `docs\index.html` next to the program, or the online guide if that copy is missing) |
+
+## About and license
+
+Copyright (C) 2026 PrimeCrew Software. Licensed under the GNU General Public License v3.0 or later. See `LICENSE` and `COPYRIGHT` next to `Organimizer.exe`. Third-party licenses: `THIRD-PARTY-NOTICES.txt`.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+**Help › About Organimizer…** shows the version, publisher and license in the app.

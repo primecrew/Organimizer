@@ -20,7 +20,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 const NO_KEY_HINT: &str = "Looking up needs your own free TMDB key and lookups switched on:\n\
-     Tools > Options > TMDB. Help (F1) > “Getting a TMDB API key” shows how.";
+     Tools > Options > TMDB. User Guide > Getting a TMDB API key shows how.";
 
 enum Msg {
     Search { ticket: u64, key: String, result: Result<Vec<Match>, String> },

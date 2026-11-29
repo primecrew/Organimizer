@@ -1,0 +1,32 @@
+# Organimizer user guide
+
+Organimizer is a Windows app from PrimeCrew Software (formerly PhotoSorter). It has two tabs.
+
+- **Organize** renames files with an ordered list of rules and can sort them into date folders such as `March 2024`.
+- **Movies & TV** organizes movies and TV episodes into the folder layout Plex, Jellyfin, Emby and Kodi expect.
+
+You always check a preview first. Nothing changes on disk until you click **Apply** and confirm. **Undo last run** puts everything back.
+
+![The Organimizer main window on the Organize tab. The header shows the app icon, name and version 3.0.8. Step 1 has a folder path, Browse and Recent. Step 2 lists rename rules with Add rule and a preset box. Step 3 has Sort into date folders switched on. The preview table is empty below.](images/main-window.png)
+
+## Contents
+
+1. [Getting started](getting-started.md): install or unzip, the two tabs, your first run
+2. [Organize](organize.md): choose a folder, file types, date folders, preview, Apply and Undo
+3. [Rename rules](rules.md): the rule list, every rule type, order, and worked examples
+4. [Presets](presets.md): save and load rule chains and folder options, and what “Loads” means
+5. [Movies & TV](movies-and-tv.md): Rename only or Full sort, naming, folder fixes, Episode titles, subtitles, amber and red rows, Apply and Undo
+6. [Looking up titles on TMDB](lookup.md): the optional online lookup, and how to get a free API key
+7. [Options, safety and shortcuts](options.md): appearance, file types, portable or installed, what is never overwritten, keyboard shortcuts
+
+## Opening this guide from the app
+
+**Help › User Guide** (or **F1**) opens this guide. The installer and the portable zip include a copy in the `docs` folder next to the program, so it works offline. Without that copy, the app opens the [online guide on GitHub](https://github.com/primecrew/organimizer/blob/v3-organimizer/docs/v3/USER-GUIDE.md).
+
+**Help › Movies & TV naming…** opens the [Movies & TV](movies-and-tv.md) chapter. The TMDB link in Options opens [Getting a TMDB API key](lookup.md#getting-a-tmdb-api-key).
+
+![The Help menu open, with User Guide (F1) at the top, then Movies & TV naming, and About Organimizer.](images/help-menu.png)
+
+An [online copy of this user guide](https://github.com/primecrew/organimizer/blob/v3-organimizer/docs/v3/USER-GUIDE.md) is also on GitHub, if you want to read it in a browser without the app.
+
+Next: [Getting started](getting-started.md)

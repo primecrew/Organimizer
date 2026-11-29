@@ -1436,11 +1436,11 @@ impl App {
                 ui.label(RichText::new(text).weak());
                 ui.add_space(10.0);
                 if ui
-                    .button("Plex naming conventions (Help)")
-                    .on_hover_text("Opens HELP.md: official Plex folder and file names for movies, TV and extras")
+                    .button("Movies & TV naming (User Guide)")
+                    .on_hover_text("Opens the user guide at the Movies & TV chapter (Plex, Jellyfin and Emby naming, Rename only, Full sort)")
                     .clicked()
                 {
-                    self.open_help();
+                    self.open_guide_page("movies-and-tv");
                 }
                 if let Some(rep) = &self.plex.report {
                     for (p, e) in rep.errors.iter().take(20) {
@@ -1908,7 +1908,7 @@ impl App {
         ui.separator();
         ui.label(RichText::new("TMDB").strong());
         if !tmdb_on {
-            ui.label(RichText::new("Online lookup is off. Turn it on with your own free TMDB key in Tools > Options (see Help > “Getting a TMDB API key”).").weak().small());
+            ui.label(RichText::new("Online lookup is off. Turn it on with your own free TMDB key in Tools > Options (see User Guide > Getting a TMDB API key).").weak().small());
         } else {
             let r = ui.add_enabled(lookup_ok && !moving, egui::Button::new("🔎 Look up on TMDB"));
             let r = if self.tmdb_auth().is_none() {

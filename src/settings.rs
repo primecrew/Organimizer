@@ -916,7 +916,7 @@ tv_root = {plex_tv}
 ; Optional TMDB lookups (title / year / episode names). Off by default.
 ; tmdb_key is YOUR OWN TMDB API Read Access Token or API Key. It is stored
 ; only here, on this PC, in plain text - do not share this file with it.
-; Help (F1) > "Getting a TMDB API key" explains how to get one (free).
+; User Guide > "Getting a TMDB API key" explains how to get one (free).
 tmdb_enabled = {tmdb_enabled}
 ; Your TMDB key (see above). Default: empty
 tmdb_key = {tmdb_key}

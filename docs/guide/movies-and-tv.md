@@ -1,0 +1,152 @@
+# Movies & TV
+
+[Back to the guide](README.md)
+
+The **Movies & TV** tab organizes movies, TV episodes, extras and subtitles into the folder layout **Plex**, **Jellyfin**, **Emby** and **Kodi** expect (Plex-style names). Organimizer does not invent extra folder names or suffixes.
+
+You check every proposal. Nothing is moved or renamed until you click **Apply** and confirm. **Undo last run** puts everything back. Old, now-empty folders are left in place (nothing is ever deleted).
+
+![The Movies & TV tab in Rename only mode after a scan of a TV show folder. Episode titles is ticked. The list shows season episodes with green confidence marks, current names and proposed Plex-style names.](images/movies-tv-rename-only.png)
+
+## The steps
+
+1. Click the **Movies & TV** tab.
+2. **Source:** choose the folder with your movies or episodes (downloads, rips, or a library that needs a tidy-up) and click **Scan**. Nothing is changed. The Source box starts empty each time; **Recent** lists the last 4 folders you used.
+3. Pick the **mode** (see below) and, in Full sort, the **destination**. **Episode titles** is on by default.
+4. Check the preview. Correct anything that is wrong. Tick or untick rows.
+5. Optionally **Look up** a title on TMDB if you have a key (see [Looking up titles on TMDB](lookup.md)).
+6. Click **Apply** and confirm.
+
+**Help › Movies & TV naming…** (or the **Movies & TV naming (User Guide)** button on an empty tab) opens this page.
+
+## Rename only or Full sort
+
+If you change the mode after a scan, click **Rescan**.
+
+### Rename only (the default)
+
+Use this when the folders are already right and only the **file names** need fixing. Most libraries are like this.
+
+- Nothing moves to another folder and no folder is created. Each file is renamed inside the folder it is in now.
+- The show name, year and `{tmdb-ID}` come from the show folder, and the season from the `Season NN` folder the file is in:
+
+      Breaking Bad (2008)\Season 02\breaking.bad.s02e05.720p.mkv
+      → Breaking Bad (2008)\Season 02\Breaking Bad (2008) - s02e05.mkv
+
+- Movies take their title and year from their own movie folder:
+
+      Heat (1995)\Heat.1995.1080p.BluRay.mkv
+      → Heat (1995)\Heat (1995).mkv
+
+  Edition tags and `- pt1` / `- pt2` parts are kept.
+- You can scan a Season folder, a show or movie folder, or a whole library folder. Organimizer walks into the folders below. When you choose a Season folder itself, the show folder above it is still used for the show name.
+- Extras in an extras folder (`Featurettes`, `Trailers`, …) stay there with a clean name. Extras next to the movie keep the inline suffix (`Teaser-trailer.mkv`). Subtitles stay in their folder and take their video’s new name.
+
+### Full sort
+
+Use this for a mixed folder of downloads or rips that still needs the whole layout. Organimizer builds `Show (Year)\Season NN\` and `Movie (Year)\` (with the extras folders) and **moves** the files into them.
+
+![The Movies & TV tab in Full sort, Destination set to Inside source folder, after scanning a downloads folder. Proposed paths include movie folders and Show\Season 01 paths.](images/movies-tv-full-sort.png)
+
+**Destination:**
+
+- **Inside source folder** — build those folders inside the folder you scanned.
+- **Library folders** — move movies into your Movies library folder and episodes into your TV shows folder. Plex, Jellyfin and Emby all work best when movies and TV shows are in **separate library folders**.
+
+![Full sort with Destination set to Library folders. The Movies and TV shows library paths are visible, and proposed destinations point into those libraries.](images/movies-tv-full-sort-library-folders.png)
+
+Both modes use the same preview, Apply, Undo last run, and never-overwrite rules.
+
+## Folder names and folder-fix rows
+
+Plex-style show folders are widely named `Show Title (yyyy)` (for example `Breaking Bad (2008)`), and movie folders `Movie Title (yyyy)` (for example `Heat (1995)`). A folder without the year still works and is not treated as a failure: the Why column mentions this format, and when the year is known (from the file name or a lookup) an **unticked folder fix** offers to add it.
+
+**When a folder looks wrong**, Organimizer does not guess. The row is marked amber with a note, for example a `Season 1` folder that is not inside a show folder, a movie that is not in its own folder, or a file name that names a different show than its folder. Use the side panel or **Look up** to set the right name.
+
+**Folder name fixes** appear as separate rows **above** the file list, **unticked** by default:
+
+- `Season 2` → `Season 02`
+- `Specials` → `Season 00`
+- adding the year or `{tmdb-ID}` to a show or movie folder
+- official extras folder names (`Featurette` → `Featurettes`)
+
+Tick only the ones you want. They are renamed after the files, and Undo puts the old folder names back. A fix whose new name already exists is shown in amber and never applied. The folder you chose as the source itself is never renamed (it holds the undo log).
+
+## Episode titles
+
+The **Episode titles** checkbox (on by default, saved in `Organimizer.ini`) adds the episode name to new names:
+
+    The Expanse (2015) - s01e03 - Remember the Cant
+
+Once a show is confirmed on TMDB, titles are filled for every episode of that show from the season list (one request per season, remembered until you close the app). If a season cannot be read, those files keep their current names and Why notes the failure.
+
+Turn **Episode titles** off to leave episode titles out of new names, even if they were already in the file name.
+
+![The Episode titles checkbox ticked on the Movies & TV tab, with proposed names that include the episode title after the season and episode number.](images/movies-tv-episode-titles.png)
+
+## Confidence: green, amber and red
+
+The colored mark is how sure Organimizer is:
+
+- **Green** — high confidence. The row starts **ticked**.
+- **Amber** — medium. Please check. The row starts **unticked**.
+- **Red** — low. Please check. The row starts **unticked**.
+
+Unticked rows are left alone until you tick them or type the title. **Only files that need a look** hides the sure (green) ones so you can work through the rest.
+
+![A scan where some rows are amber or red and start unticked. The Why column explains the doubt, and Only files that need a look can hide the green rows.](images/movies-tv-doubtful-row.png)
+
+Click a file name to open the panel on the right. There you can change the type (Movie, TV episode, Extra, Skip), title, year, edition, season, episode, episode title, extra type, and whether an extra belongs to a movie or a show. **Use for all files of this title** copies title and year to a whole season. **Reset** goes back to the detected values. Untick a row to leave that file alone.
+
+If the name is too messy to search, Organimizer can ask you to **type the title** (and an optional year) before a TMDB lookup. That still only updates the preview.
+
+![The prompt asking you to type the movie or TV show name and an optional year, with Movie / TV show already chosen from what was detected.](images/movies-tv-type-the-title.png)
+
+## Movies, extras, TV shows
+
+**Movies** — one folder per movie, with the same title and year on the folder and the file:
+
+    Movies\
+      Avatar (2009)\
+        Avatar (2009).mkv
+        Avatar (2009).en.srt
+
+Editions use `{edition-Name}` on the file, for example `Blade Runner (1982) {edition-Director's Cut}.mp4`. After a confirmed TMDB lookup, Organimizer can add `{tmdb-ID}` to the folder (`Alien (1979) {tmdb-348}`), so the media server uses exactly that title. Split parts keep a recognized suffix (`- pt1`, `- cd1`, …).
+
+**Movie extras** go in the official extras folders next to the movie (or an inline suffix when the extra sits beside the video):
+
+Trailers, Featurettes, Behind The Scenes, Deleted Scenes, Interviews, Scenes, Shorts, Other.
+
+**TV shows:**
+
+    TV Shows\
+      Show (2008)\
+        Season 01\
+          Show (2008) - s01e02 - Title.mkv
+          Show (2008) - s01e02 - Title.en.srt
+
+Specials are season 0 (`Season 00`). Multi-episode files (`s01e02e03`) and date-based shows (`2024-03-05`) are recognized. Sample clips are skipped.
+
+## Subtitles (SDH and forced)
+
+Subtitles (`.srt`, `.ass`, `.ssa`, `.sub` / `.idx`, `.vtt`, `.sup`, `.smi`, …) next to a video or in a `Subs` / `Subtitles` folder are renamed with their video. Language tags such as `.en` or `.eng` are kept.
+
+    Title (Year).en.srt
+    Title (Year).en.forced.srt
+    Title (Year).en.sdh.srt
+
+`forced` is for foreign-language lines only. `sdh` or `cc` is for subtitles for the deaf and hard of hearing.
+
+If the file name has no such flag, Organimizer reads the subtitle text (first 2 MB of `.srt`, `.vtt` or `.ass`). Enough sound descriptions (`[laughter]`, `(sighs)`, ♪ — at least 10 cues and 3% of all cues) become `.en.sdh`. A much shorter same-language sibling (under 25% of the longest track’s cue count) becomes `.en.forced`. The Why column shows the reason, for example `SDH: 59 sound cues`.
+
+If two files of the same language still cannot be told apart, the second uses the other official language code (`.en.srt` and `.eng.srt`) so the media server still sees English. That fallback row is amber, starts unticked, and Why explains it. A ` (1)` inserted before `.srt` would make some servers show the language as Unknown, so Organimizer avoids that.
+
+## Apply and Undo
+
+![The Apply confirmation for a Movies & TV run, summarising how many files will be renamed or moved, with a clear confirm action.](images/movies-tv-apply-confirm.png)
+
+**Apply** asks you to confirm, writes an undo log into the scanned folder, then applies the ticked rows. Existing files are never overwritten; a taken name gets ` (1)`. The source folder you chose is never renamed.
+
+**Undo last run** moves everything back, including folder-name fixes. It asks you to confirm first, the same way Apply does.
+
+Next: [Looking up titles on TMDB](lookup.md)

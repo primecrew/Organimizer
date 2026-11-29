@@ -1,15 +1,19 @@
-//! Opening the help file / folders with the default Windows app, safely.
+//! Opening the user guide / folders with the default Windows app, safely.
 //!
-//! Only paths Organimizer builds itself are opened: `HELP.md` (or, if that
-//! is missing, `README.txt`) next to the exe, the exe's folder, or the folder that holds an undo log. On
-//! Windows the path goes to `ShellExecuteW(…, "open", path, NULL, …)`, which
-//! opens it with the registered default app (Notepad for .txt, whatever is
-//! registered for .md, Explorer for folders) - no `cmd /c start`, no command string, no parameters - and
-//! only after checking it is an existing absolute file / folder. Fallback:
-//! `notepad.exe <file>` / `explorer.exe <folder>` with one argument.
+//! Only paths Organimizer builds itself are opened: the offline user guide
+//! (`docs\\index.html` next to the exe, or a specific page under `docs\\`),
+//! an older `HELP.md` / `README.txt` if that guide is missing, the exe's
+//! folder, or the folder that holds an undo log. On Windows the path goes to
+//! `ShellExecuteW(…, "open", path, NULL, …)`, which opens it with the
+//! registered default app (the browser for `.html`, Notepad for `.txt`,
+//! Explorer for folders) - no `cmd /c start`, no command string, no
+//! parameters - and only after checking it is an existing absolute file /
+//! folder. Fallback for `.md` / `.txt`: `notepad.exe <file>`; for folders:
+//! `explorer.exe <folder>`.
 //!
-//! [`open_known_url`] opens one of the fixed TMDB web pages (constants in
-//! the code, never a URL from a file or the network) in the default browser.
+//! [`open_known_url`] opens one of the fixed addresses in [`KNOWN_URLS`]
+//! (TMDB pages and the online user guide on GitHub; never a URL from a file
+//! or the network) in the default browser.
 //!
 //! [`monitor_work_areas`] lists the monitors (read-only) so a remembered
 //! window position can be checked before the window is created.
@@ -19,8 +23,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub const README_NAME: &str = "README.txt";
-/// The help file shipped beside the exe (plain Markdown, readable in Notepad).
+/// Older help file, still opened when an old zip has no `docs\\index.html`.
 pub const HELP_NAME: &str = "HELP.md";
+/// Folder next to the exe that holds the offline user guide.
+pub const GUIDE_DIR: &str = "docs";
+/// Offline user guide (Help › User Guide / F1) when it shipped with the app.
+pub const GUIDE_INDEX: &str = "index.html";
+/// Online user guide, used when the offline copy is not next to the exe.
+pub const USER_GUIDE_URL: &str = "https://github.com/primecrew/organimizer/blob/v3-organimizer/docs/v3/USER-GUIDE.md";
 
 fn regular_file(p: PathBuf) -> Result<PathBuf, PathBuf> {
     match std::fs::symlink_metadata(&p) {
@@ -29,11 +39,30 @@ fn regular_file(p: PathBuf) -> Result<PathBuf, PathBuf> {
     }
 }
 
-/// The file Help > Help (F1) opens: `HELP.md` beside the exe, or
-/// `README.txt` there if HELP.md is missing. `Err(HELP.md path)` when
-/// neither exists as a regular file.
+/// Path of the offline user guide (`<exe_dir>\\docs\\index.html`).
+pub fn guide_index_path(exe_dir: &Path) -> PathBuf {
+    exe_dir.join(GUIDE_DIR).join(GUIDE_INDEX)
+}
+
+/// Path of one offline guide page (`<exe_dir>\\docs\\<page>.html`).
+pub fn guide_page_path(exe_dir: &Path, page: &str) -> PathBuf {
+    exe_dir.join(GUIDE_DIR).join(format!("{page}.html"))
+}
+
+/// What Help › User Guide (F1) opens: `docs\\index.html` next to the exe
+/// when it is there, otherwise an older `HELP.md` or `README.txt`.
+/// `Err(docs\\index.html path)` when none of those exist as a regular file.
 pub fn find_help(exe_dir: &Path) -> Result<PathBuf, PathBuf> {
-    regular_file(exe_dir.join(HELP_NAME)).or_else(|help| find_readme(exe_dir).map_err(|_| help))
+    let index = guide_index_path(exe_dir);
+    regular_file(index.clone())
+        .or_else(|_| regular_file(exe_dir.join(HELP_NAME)))
+        .or_else(|_| find_readme(exe_dir).map_err(|_| index))
+}
+
+/// One page of the guide (for example `movies-and-tv` or `lookup`): the
+/// offline `docs\\<page>.html` when it is there, otherwise [`find_help`].
+pub fn find_guide_page(exe_dir: &Path, page: &str) -> Result<PathBuf, PathBuf> {
+    regular_file(guide_page_path(exe_dir, page)).or_else(|_| find_help(exe_dir))
 }
 
 /// `README.txt` beside the exe if it exists as a regular file, otherwise
@@ -73,8 +102,9 @@ fn explorer() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("explorer.exe"))
 }
 
-/// Open an existing text file with its default app (Notepad fallback, e.g.
-/// when no app is registered for `.md`).
+/// Open an existing file with its default app. For `.html` that is the
+/// browser. For `.md` / `.txt`, Notepad is the fallback when no app is
+/// registered.
 pub fn open_text_file(path: &Path) -> io::Result<()> {
     if !path.is_absolute() || !path.is_file() {
         return Err(io::Error::new(io::ErrorKind::NotFound, format!("{} not found", path.display())));
@@ -83,6 +113,13 @@ pub fn open_text_file(path: &Path) -> io::Result<()> {
     {
         if shell_open(path) {
             return Ok(());
+        }
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        if ext == "html" || ext == "htm" {
+            return Err(io::Error::other(format!(
+                "Could not open {} - open it in your browser by hand",
+                path.display()
+            )));
         }
         Command::new("notepad.exe").arg(path).spawn().map(|_| ())
     }
@@ -110,9 +147,11 @@ pub fn open_folder(dir: &Path) -> io::Result<()> {
     }
 }
 
-/// Web pages Organimizer may open: TMDB's home page and its API settings
-/// page (Help > Getting a TMDB API key). Anything else is refused.
-pub const KNOWN_URLS: &[&str] = &[crate::tmdb::WEBSITE, crate::tmdb::API_SETTINGS_URL, crate::tmdb::SIGNUP_URL];
+/// Web pages Organimizer may open: TMDB's home page and API settings
+/// (Getting a TMDB API key) and the online user guide on GitHub.
+/// Anything else is refused.
+pub const KNOWN_URLS: &[&str] =
+    &[crate::tmdb::WEBSITE, crate::tmdb::API_SETTINGS_URL, crate::tmdb::SIGNUP_URL, USER_GUIDE_URL];
 
 /// Open one of [`KNOWN_URLS`] in the default browser.
 pub fn open_known_url(url: &str) -> io::Result<()> {
@@ -204,10 +243,11 @@ mod tests {
     }
 
     #[test]
-    fn help_prefers_help_md_and_falls_back_to_readme() {
+    fn help_prefers_the_offline_guide_then_help_md_then_readme() {
         let d = tempfile::tempdir().unwrap();
-        // neither file: the error names HELP.md (the file we ship)
-        assert_eq!(find_help(d.path()), Err(d.path().join("HELP.md")));
+        let index = d.path().join("docs").join("index.html");
+        // none of the help files: the error names the offline guide we ship
+        assert_eq!(find_help(d.path()), Err(index.clone()));
         // only README.txt (e.g. an older zip): fall back to it
         std::fs::write(d.path().join("README.txt"), b"readme").unwrap();
         assert_eq!(find_help(d.path()), Ok(d.path().join("README.txt")));
@@ -215,10 +255,16 @@ mod tests {
         std::fs::create_dir(d.path().join("HELP.md")).unwrap();
         assert_eq!(find_help(d.path()), Ok(d.path().join("README.txt")));
         std::fs::remove_dir(d.path().join("HELP.md")).unwrap();
-        // HELP.md wins when present
+        // HELP.md wins over README.txt (3.0.0–3.0.7 zips)
         std::fs::write(d.path().join("HELP.md"), b"# Help").unwrap();
         assert_eq!(find_help(d.path()), Ok(d.path().join("HELP.md")));
-        std::fs::remove_file(d.path().join("README.txt")).unwrap();
-        assert_eq!(find_help(d.path()), Ok(d.path().join("HELP.md")));
+        // docs/index.html wins over both
+        std::fs::create_dir(d.path().join("docs")).unwrap();
+        std::fs::write(&index, b"<html>").unwrap();
+        assert_eq!(find_help(d.path()), Ok(index.clone()));
+        assert_eq!(find_guide_page(d.path(), "movies-and-tv"), Ok(index.clone()));
+        std::fs::write(d.path().join("docs").join("movies-and-tv.html"), b"<html>").unwrap();
+        assert_eq!(find_guide_page(d.path(), "movies-and-tv"), Ok(d.path().join("docs").join("movies-and-tv.html")));
+        assert!(KNOWN_URLS.contains(&USER_GUIDE_URL));
     }
 }

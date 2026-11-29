@@ -50,7 +50,7 @@ deleted, and the last run can be undone.
   checkbox off to drop episode titles from new names.
 - **Optional TMDB lookup** (off by default): with your own free TMDB key
   (stored only in your INI) Organimizer lists TMDB matches for you to
-  confirm; offline otherwise. HTTPS via `ureq` + `rustls`. HELP.md explains
+  confirm; offline otherwise. HTTPS via `ureq` + `rustls`. The packaged user guide explains
   step by step how to get a key.
 - **File types**: Images & videos (default, the 2.x list), Images, Videos,
   Audio, Documents, Archives, All files or a custom list. Programs, scripts,
@@ -76,12 +76,12 @@ deleted, and the last run can be undone.
 Organimizer, Add/Remove Programs "Organimizer"; it upgrades an installed
 PhotoSorter 2.x or Organimizer 3.0.0/3.0.1 and removes leftover program
 files, the old "PrimeCrew Organimizer" shortcut and a duplicate Add/Remove
-entry). Both contain README.txt, HELP.md, LICENSE, COPYRIGHT and
+entry). Both contain README.txt, the offline user guide in `docs\`, LICENSE, COPYRIGHT and
 THIRD-PARTY-NOTICES.txt.
 
-End-user docs: `dist/v3.0.7/README.txt` and `dist/v3.0.7/HELP.md` (shipped
-as `README.txt` and `HELP.md`, together with `LICENSE`, `COPYRIGHT` and
-`dist/v3.0.7/THIRD-PARTY-NOTICES.txt`); older versions under `dist/v2.*`,
+End-user docs: `dist/v3.0.8/README.txt` (shipped as `README.txt`) and the packaged
+HTML guide built from `docs/guide/` (shipped as `docs\index.html` next to the exe),
+together with `LICENSE`, `COPYRIGHT` and `dist/v3.0.8/THIRD-PARTY-NOTICES.txt`; older versions under `dist/v2.*`,
 v1 docs: `dist/README.txt`. Version history: [CHANGELOG.md](CHANGELOG.md).
 User guide: [docs/v3/USER-GUIDE.md](docs/v3/USER-GUIDE.md).
 Test notes: `docs/v2/TEST-SUMMARY.md`, `docs/v3/TEST-SUMMARY.md`;
@@ -99,8 +99,8 @@ TMDB.
    Presets…), Favorites (add/remove current folder, the favorites, Manage
    Favorites…), Tools (Options…: file types, custom list, TMDB key, Auto
    date priority; Folder Blacklist…; Manage Favorites…; Open Settings / Undo
-   Log Folder), Help (F1 → HELP.md, or README.txt if HELP.md is missing,
-   via `ShellExecuteW`; About… with the TMDB attribution).
+   Log Folder), Help (F1 → User Guide, `docs\index.html` next to the exe, or the online GitHub
+   guide if that copy is missing, via `ShellExecuteW`; About… with the TMDB attribution).
    **Tabs** – Organize (steps 1–5 below) | Movies & TV (source, destination,
    TMDB status; table with confidence dots; "Correct this file" panel;
    Apply / Undo bar).
@@ -174,7 +174,7 @@ current "Include subfolders" setting.
 | `src/window_state.rs` | `[Window]` layout values: parse, validate and clamp the restored placement to the monitors' work areas |
 | `src/session.rs` | File > New Project reset + confirmation reasons, preset summaries |
 | `src/about.rs` | product, publisher (PrimeCrew Software), version and license strings for About and the header |
-| `src/desktop.rs` | open HELP.md (or README.txt) / folders with the default app (`ShellExecuteW`, no shell), monitor work areas |
+| `src/desktop.rs` | open the offline user guide (`docs\\index.html`) or folders with the default app (`ShellExecuteW`, no shell), monitor work areas |
 | `src/gui.rs`, `src/gui_v3.rs`, `src/main.rs` | egui front-end (Organize tab; Plex tab, blacklist editor, favorites in `gui_v3.rs`), background workers, debounced live preview |
 | `examples/e2e.rs` | headless driver used for end-to-end tests (not shipped) |
 

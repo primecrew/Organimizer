@@ -36,7 +36,7 @@ grep -q "pub const INSTALLED_MARKER: &str = \"$MARKER\"" src/settings.rs || { ec
 grep -q "pub const PRODUCT: &str = \"$APP_NAME\"" src/about.rs || { echo "APP_NAME differs from src/about.rs" >&2; exit 1; }
 grep -q "pub const PREV_PRODUCT: &str = \"$PREV_APP_NAME\"" src/about.rs || { echo "PREV_APP_NAME differs from src/about.rs" >&2; exit 1; }
 grep -q "pub const INI_NAME: &str = \"$INI_NAME\"" src/settings.rs || { echo "INI_NAME differs from src/settings.rs" >&2; exit 1; }
-for f in README.txt HELP.md; do [ -f "$DOC_DIR/$f" ] || { echo "missing $DOC_DIR/$f" >&2; exit 1; }; done
+for f in README.txt; do [ -f "$DOC_DIR/$f" ] || { echo "missing $DOC_DIR/$f" >&2; exit 1; }; done
 
 # ---- exe. Same flags as the target section of .cargo/config.toml (an env
 # var replaces those), plus the path remapping (rustc uses the last matching
@@ -58,7 +58,12 @@ fi
 EXE_SHA=$(sha256sum "$EXE" | cut -d' ' -f1)
 echo "== $APP_NAME $VERSION  exe sha256 $EXE_SHA"
 
-# ---- docs shipped with both: README (exe SHA filled in), HELP, LICENSE, COPYRIGHT, notices
+# ---- offline user guide (docs/guide/*.md -> HTML + images; Help › User Guide opens docs\index.html next to the exe)
+DOCS_HTML="$PWD/target/guide-html"
+rm -rf "$DOCS_HTML"
+python3 scripts/docs_to_html.py docs/guide "$DOCS_HTML"
+
+# ---- docs shipped with both: README (exe SHA filled in), LICENSE, COPYRIGHT, notices, user guide
 python3 scripts/gen-third-party-notices.py "$DOC_DIR/THIRD-PARTY-NOTICES.txt"
 python3 - "$DOC_DIR/README.txt" "$EXE_SHA" <<'PY'
 import re, sys
@@ -73,15 +78,20 @@ cp "$EXE" "$DOC_DIR/$APP_EXE"
 # ---- portable zip (settings are created next to the exe on first start)
 ZIP="dist/$APP_SHORT-v$VERSION-win64.zip"
 rm -f "$ZIP"
-python3 - "$ZIP" "$EXE" "$DOC_DIR" <<'PY'
+python3 - "$ZIP" "$EXE" "$DOC_DIR" "$DOCS_HTML" <<'PY'
 import sys, zipfile
-z, exe, d = sys.argv[1:4]
+z, exe, d, docs = sys.argv[1:5]
 with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as f:
     f.write(exe, "Organimizer.exe")
-    for name in ["README.txt", "HELP.md", "THIRD-PARTY-NOTICES.txt"]:
-        f.write(f"{d}/{name}", name)
+    f.write(f"{d}/README.txt", "README.txt")
+    f.write(f"{d}/THIRD-PARTY-NOTICES.txt", "THIRD-PARTY-NOTICES.txt")
     f.write("LICENSE", "LICENSE")
     f.write("COPYRIGHT", "COPYRIGHT")
+    import os
+    for root, _, files in sorted(os.walk(docs)):
+        for n in sorted(files):
+            p = os.path.join(root, n)
+            f.write(p, "docs/" + os.path.relpath(p, docs).replace(os.sep, "/"))
 PY
 
 # ---- installer
@@ -95,6 +105,7 @@ makensis -V2 -INPUTCHARSET UTF8 \
   -DAPP_VERSION="$VERSION" -DVERSION4="$VERSION4" -DPUBLISHER="$PUBLISHER" -DMARKER="$MARKER" \
   -DPREV_APP_NAME="$PREV_APP_NAME" \
   -DICON="$SRC/assets/icon.ico" -DEXE_PATH="$SRC/$EXE" -DSRC_DIR="$SRC" -DDOC_DIR="$SRC/$DOC_DIR" \
+  -DDOCS_DIR="$DOCS_HTML" \
   -DOUTFILE="$SRC/$SETUP" installer/installer.nsi
 
 ( cd dist && sha256sum "$(basename "$ZIP")" "$(basename "$SETUP")" > "$APP_SHORT-v$VERSION-SHA256SUMS.txt" \

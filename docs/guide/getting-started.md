@@ -1,0 +1,58 @@
+# Getting started
+
+[Back to the guide](README.md)
+
+Organimizer 3.0.8 runs on Windows 10 and 11. It is not code-signed, so Windows may show “Windows protected your PC” the first time. Click **More info › Run anyway** after checking the SHA-256 published with the release.
+
+## Install or unzip
+
+- **Installer:** run `Organimizer-v3.0.8-setup.exe`. The default is a per-user install (no administrator rights) in `%LOCALAPPDATA%\Programs\Organimizer`. You can also install for everyone in Program Files. The Start Menu shortcut is **PrimeCrew Software › Organimizer**.
+- **Portable zip:** unzip `Organimizer-v3.0.8-win64.zip` anywhere you like and run `Organimizer.exe`. Nothing is written to the registry.
+
+Either way, this user guide sits in the `docs` folder next to `Organimizer.exe`. **Help › User Guide** (F1) opens `docs\index.html` in your browser.
+
+## Where settings live
+
+- **Portable zip:** `Organimizer.ini` is created next to the exe on first start.
+- **Installed with setup:** settings go to `%APPDATA%\PrimeCrew Software\Organimizer\Organimizer.ini` (Program Files is not writable).
+
+Presets, the window layout, file types and your TMDB key (if you add one) are stored in that INI file. A previous copy is kept as `Organimizer.ini.bak` when it is rewritten.
+
+Undo logs (`Organimizer-undo-*.json`) are always written into the folder you sorted or scanned, never into the settings folder.
+
+## Coming from PhotoSorter
+
+On the first start, Organimizer imports your PhotoSorter settings and presets (`PhotoSorter.ini` next to the exe, or `%APPDATA%\PrimeCrew Software\PhotoSorter\PhotoSorter.ini`) into the new `Organimizer.ini`. The old file is left exactly as it is. **Undo last run** also finds undo logs written by PhotoSorter.
+
+The installer recognizes an installed PhotoSorter, installs Organimizer next to it, then removes only the old PhotoSorter program, its shortcuts and its Add/Remove entry. Your files, settings and undo logs are kept.
+
+## The main window
+
+The header under the menu bar shows the app icon, **Organimizer** and the version. Dark mode follows **Tools › Options › Appearance**, or the Light / Dark button in the top-right corner.
+
+Two tabs sit under the header:
+
+- **Organize** — the PhotoSorter pipeline: rename rules, then optional date folders. See [Organize](organize.md).
+- **Movies & TV** — scan a folder of movies or episodes, check proposals, then rename in place or build the media-server folders. See [Movies & TV](movies-and-tv.md).
+
+![The Organize tab after choosing a folder. Browse, Recent and Favorites are at the top, the rule list in the middle, date-folder options under step 3, and a live preview of current and new names at the bottom.](images/organize-tab.png)
+
+## A first run (Organize)
+
+1. Click **Browse…** (or **File › Open Folder…**, Ctrl+O) and pick a folder of photos or videos. You can also drag a folder onto the window.
+2. Leave **File types** on *Images & videos* unless you want something else.
+3. Optionally add a rename rule (see [Rename rules](rules.md)). You can also skip rules and only sort into date folders.
+4. Leave **Sort into date folders** on for folders such as `March 2024`, or turn it off to only rename.
+5. Check the preview. Then click **Apply** and confirm. An undo log is written first; **Undo last run** puts everything back.
+
+Nothing is overwritten or deleted. If a new name is already taken, Organimizer adds ` (1)`, ` (2)`, and so on.
+
+## A first run (Movies & TV)
+
+1. Click the **Movies & TV** tab.
+2. Choose the folder with your movies or episodes and click **Scan**. Nothing is changed.
+3. Leave the mode on **Rename only** if the folders are already right (`Show (Year)\Season 02`, `Movie (Year)`). Use **Full sort** for a mixed downloads folder.
+4. Check the proposals. Green rows start ticked; amber and red rows start unticked until you review them.
+5. Click **Apply** and confirm. **Undo last run** moves everything back. Empty folders are left in place (nothing is ever deleted).
+
+Next: [Organize](organize.md)

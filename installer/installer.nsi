@@ -49,7 +49,17 @@ Target amd64-unicode
 !ifndef PREV_APP_NAME
   !error "Build with scripts/build-release.sh (PREV_APP_NAME is required)"
 !endif
+!ifndef DOCS_DIR
+  !error "DOCS_DIR (the rendered user guide, scripts/docs_to_html.py) is required"
+!endif
 !define SETTINGS_DIR "%APPDATA%\${PUBLISHER}\${APP_SHORT}"
+; The guide's own files only (html pages and their images); anything else in docs\ stays.
+!macro RemoveGuide
+  Delete "$INSTDIR\docs\images\*.png"
+  RMDir "$INSTDIR\docs\images"
+  Delete "$INSTDIR\docs\*.html"
+  RMDir "$INSTDIR\docs"
+!macroend
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -395,10 +405,18 @@ Section "${APP_NAME} (required)" SecApp
   SetOutPath "$INSTDIR"
   File "/oname=${APP_EXE}" "${EXE_PATH}"
   File "/oname=README.txt" "${DOC_DIR}\README.txt"
-  File "/oname=HELP.md" "${DOC_DIR}\HELP.md"
   File "/oname=LICENSE" "${SRC_DIR}\LICENSE"
   File "/oname=COPYRIGHT" "${SRC_DIR}\COPYRIGHT"
   File "/oname=THIRD-PARTY-NOTICES.txt" "${DOC_DIR}\THIRD-PARTY-NOTICES.txt"
+  ; leftover from 3.0.0–3.0.7; the user guide is now docs\index.html
+  Delete "$INSTDIR\HELP.md"
+  ; offline user guide (Help › User Guide opens docs\index.html); pages from an older version are replaced
+  !insertmacro RemoveGuide
+  SetOutPath "$INSTDIR\docs"
+  File "${DOCS_DIR}\*.html"
+  SetOutPath "$INSTDIR\docs\images"
+  File "${DOCS_DIR}\images\*.png"
+  SetOutPath "$INSTDIR"
   ; tells the app it is installed: settings go to %APPDATA%, not next to the exe
   FileOpen $0 "$INSTDIR\${MARKER}" w
   FileWrite $0 "Installed by setup. ${APP_NAME} keeps ${INI_NAME} (settings, presets, window layout) in ${SETTINGS_DIR}.$\r$\n"
@@ -658,6 +676,7 @@ Section "un.${APP_NAME}" UnSecApp
   Delete "$INSTDIR\${APP_EXE}"
   Delete "$INSTDIR\README.txt"
   Delete "$INSTDIR\HELP.md"
+  !insertmacro RemoveGuide
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\COPYRIGHT"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
