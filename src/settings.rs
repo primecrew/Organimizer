@@ -21,6 +21,7 @@ use crate::date_source::{DateConfig, DateMode, Fallback, SourceKind};
 use crate::favorites::Favorites;
 use crate::filename_date::DateOrder;
 use crate::filetypes::TypeGroup;
+use crate::game_template::{DEFAULT_FILENAME_TEMPLATE, DEFAULT_FOLDER_TEMPLATE};
 use crate::rename::RuleSpec;
 use crate::scan::DEFAULT_EXTENSIONS;
 use crate::template::DEFAULT_TEMPLATE;
@@ -89,7 +90,7 @@ impl Default for PlexSettings {
     }
 }
 
-/// Game Screenshots tab settings (`[Games]`, 3.1.0).
+/// Game Screenshots tab settings (`[Games]`, 3.1.0+).
 #[derive(Debug, Clone, PartialEq)]
 pub struct GameSettings {
     /// Folder with Steam screenshots.
@@ -108,6 +109,10 @@ pub struct GameSettings {
     pub year_folder: bool,
     /// A `Month YYYY` folder, same wording as the Organize tab (optional).
     pub month_folder: bool,
+    /// Filename template (3.1.1). Extension is always appended.
+    pub filename_template: String,
+    /// Folder template (3.1.1). `{/}` or `\\` separates levels; empty = no subfolders.
+    pub folder_template: String,
     /// Last folders used on the Game Screenshots tab, most recent first (max 4).
     pub recent: Vec<String>,
 }
@@ -123,6 +128,8 @@ impl Default for GameSettings {
             game_folder: true,
             year_folder: false,
             month_folder: false,
+            filename_template: DEFAULT_FILENAME_TEMPLATE.to_string(),
+            folder_template: DEFAULT_FOLDER_TEMPLATE.to_string(),
             recent: Vec::new(),
         }
     }
@@ -195,7 +202,7 @@ pub struct Settings {
     pub blacklist_custom: bool,
     pub favorites: Favorites,
     pub plex: PlexSettings,
-    /// Game Screenshots tab (`[Games]`, 3.1.0).
+    /// Game Screenshots tab (`[Games]`, 3.1.0+).
     pub games: GameSettings,
     /// Last top-level tab: "organize", "plex" or "games".
     pub mode: String,
@@ -593,6 +600,21 @@ impl Settings {
         }
         if let Some(v) = gget("month_folder").and_then(parse_bool) {
             g.month_folder = v;
+        }
+        if let Some(v) = gget("filename_template") {
+            g.filename_template = v.to_string();
+        }
+        if let Some(v) = gget("folder_template") {
+            g.folder_template = v.to_string();
+            if let Some((gf, yf, mf)) = crate::game_template::flags_from_folder_template(&g.folder_template) {
+                g.game_folder = gf;
+                g.year_folder = yf;
+                g.month_folder = mf;
+            }
+        } else {
+            // 3.1.0 INI: build the template from the checkbox flags.
+            g.folder_template =
+                crate::game_template::folder_template_from_flags(g.game_folder, g.year_folder, g.month_folder);
         }
         g.recent = recent_from(d.get("games"));
         if let Some(v) = get("window", "mode").filter(|v| matches!(*v, "organize" | "plex" | "games")) {
@@ -1036,7 +1058,7 @@ mode = {plex_mode}
 {plex_recent}
 
 ; ---------------------------------------------------------------------------
-; [Games] - the Game Screenshots tab (3.1.0)
+; [Games] - the Game Screenshots tab (3.1.0+)
 ; ---------------------------------------------------------------------------
 [Games]
 ; Folder with Steam screenshots. Default: empty
@@ -1057,6 +1079,14 @@ game_folder = {games_game_folder}
 year_folder = {games_year}
 ; A Month YYYY folder (same wording as the Organize tab). Default: false
 month_folder = {games_month}
+; Filename template. Tokens (same style as Organize folder names):
+; {{game}} {{appid}} {{YYYY}} {{YY}} {{MMMM}} {{MMM}} {{MM}} {{M}} {{DD}}
+; {{HH}} {{mm}} (minutes) {{ss}} {{n}} (counter, pad 3) {{n:4}} (custom pad).
+; The extension is always appended. Default: {{game}} {{YYYY}}{{MM}}{{DD}} {{n}}
+filename_template = {games_filename_template}
+; Folder template. {{/}} or \\ separates levels. Default: {{game}}
+; The Game / Year / Month checkboxes edit this; a hand-edited value wins.
+folder_template = {games_folder_template}
 ; Last folders used on the Game Screenshots tab (Recent list), most recent
 ; first, at most 4. Default: empty
 {games_recent}
@@ -1137,6 +1167,8 @@ month_folder = {games_month}
             games_game_folder = self.games.game_folder,
             games_year = self.games.year_folder,
             games_month = self.games.month_folder,
+            games_filename_template = one(&self.games.filename_template),
+            games_folder_template = one(&self.games.folder_template),
             games_recent = recent_ini(&self.games.recent),
             recent_general = recent_ini(&self.recent_folders),
             check_for_updates = self.check_for_updates,
@@ -2022,6 +2054,8 @@ mod tests {
         assert!(s.plex.episode_titles, "episode titles are on by default");
         assert!(s.games.game_folder && s.games.in_place && !s.games.rename_only);
         assert!(!s.games.year_folder && !s.games.month_folder && s.games.include_subfolders);
+        assert_eq!(s.games.filename_template, DEFAULT_FILENAME_TEMPLATE);
+        assert_eq!(s.games.folder_template, DEFAULT_FOLDER_TEMPLATE);
         s.file_types = TypeGroup::Custom;
         s.custom_extensions = "psd, blend".into();
         s.blacklist = Blacklist { entries: vec!["D:\\Keep".into(), "*:\\Temp".into()] };
@@ -2052,6 +2086,8 @@ mod tests {
             game_folder: false,
             year_folder: true,
             month_folder: true,
+            filename_template: "{game} {n:4}".into(),
+            folder_template: crate::game_template::folder_template_from_flags(false, true, true),
             recent: vec!["D:\\Steam\\screenshots".into()],
         };
         let text = s.to_ini();
@@ -2074,6 +2110,33 @@ mod tests {
         e.blacklist = Blacklist { entries: vec![] };
         e.blacklist_custom = true;
         assert_eq!(Settings::from_ini(&e.to_ini()).blacklist.entries.len(), 0);
+    }
+
+    #[test]
+    fn games_templates_roundtrip_and_legacy_flags() {
+        let mut s = Settings::default();
+        s.games.filename_template = "{game} {n:4}".into();
+        s.games.folder_template = "{game}{/}{YYYY}".into();
+        s.games.year_folder = true;
+        let text = s.to_ini();
+        assert!(text.contains("filename_template = {game} {n:4}"));
+        assert!(text.contains("folder_template = {game}{/}{YYYY}"));
+        let back = Settings::from_ini(&text);
+        assert_eq!(back.games.filename_template, "{game} {n:4}");
+        assert_eq!(back.games.folder_template, "{game}{/}{YYYY}");
+        assert!(back.games.game_folder && back.games.year_folder && !back.games.month_folder);
+        // 3.1.0 INI: flags only, no template keys
+        let old = "[Games]
+source = D:\\Shots
+year_folder = true
+game_folder = true
+month_folder = false
+";
+        let g = Settings::from_ini(old).games;
+        assert_eq!(g.source, "D:\\Shots");
+        assert_eq!(g.folder_template, "{game}{/}{YYYY}");
+        assert_eq!(g.filename_template, DEFAULT_FILENAME_TEMPLATE);
+        assert!(g.game_folder && g.year_folder && !g.month_folder);
     }
 
     #[test]

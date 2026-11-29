@@ -1,16 +1,17 @@
-//! Steam game-screenshot recognition, naming, cache and plan (3.1.0).
+//! Steam game-screenshot recognition, naming, cache and plan (3.1.0+).
 //!
 //! Detects Steam screenshot file names (`<appid>_<YYYYMMDDHHMMSS>_<n>.ext`),
 //! looks up the game title from the public Steam store listing (or from a
-//! local `steam-games.json` cache beside Organimizer.ini), and proposes
-//! `GameName yyyymmdd nnn.ext` plus optional Game / Year / Month folders.
+//! local `steam-games.json` cache beside Organimizer.ini), and proposes names
+//! from a user-editable template (default `{game} {YYYY}{MM}{DD} {n}`, which
+//! is `GameName yyyymmdd nnn.ext`) plus an optional folder template.
 //!
 //! Game names come from Steam; Organimizer is not affiliated with Valve.
 
 use crate::filetypes::IMAGE_EXTS;
+use crate::game_template::{self, Ctx, DEFAULT_FILENAME_TEMPLATE, DEFAULT_FOLDER_TEMPLATE};
 use crate::plan::{self, Plan, PlanItem, Status, unique_dest_for};
-use crate::rename::{self, sanitize_file_name};
-use crate::template::MONTHS;
+use crate::rename::{self, MAX_PATH_UTF16, sanitize_file_name, utf16_len};
 use chrono::NaiveDateTime;
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -91,6 +92,10 @@ pub struct FolderOptions {
     pub year_folder: bool,
     /// A `Month YYYY` folder, same wording as the Organize tab (optional).
     pub month_folder: bool,
+    /// Filename template (extension is always appended).
+    pub filename_template: String,
+    /// Folder template (`{/}` or `\` between levels). Empty = no subfolders.
+    pub folder_template: String,
 }
 
 impl Default for FolderOptions {
@@ -102,7 +107,17 @@ impl Default for FolderOptions {
             game_folder: true,
             year_folder: false,
             month_folder: false,
+            filename_template: DEFAULT_FILENAME_TEMPLATE.to_string(),
+            folder_template: DEFAULT_FOLDER_TEMPLATE.to_string(),
         }
+    }
+}
+
+impl FolderOptions {
+    /// Fill `folder_template` from the Game / Year / Month flags (tests / INI upgrade).
+    pub fn sync_folder_template(&mut self) {
+        self.folder_template =
+            game_template::folder_template_from_flags(self.game_folder, self.year_folder, self.month_folder);
     }
 }
 
@@ -139,37 +154,37 @@ pub fn parse_steam_name(file_name: &str) -> Option<SteamShot> {
     Some(SteamShot { app_id, taken, steam_n, ext: ext.to_ascii_lowercase() })
 }
 
-/// Parse an already-renamed Organimizer screenshot name.
+/// Parse an already-renamed Organimizer screenshot name (default filename template).
 pub fn parse_output_name(file_name: &str) -> Option<OutputName> {
+    parse_output_name_with(DEFAULT_FILENAME_TEMPLATE, file_name)
+}
+
+/// Parse an already-renamed file against a filename template.
+pub fn parse_output_name_with(template: &str, file_name: &str) -> Option<OutputName> {
+    let out = game_template::parse_filename(template, file_name)?;
+    let n = out.n.filter(|n| *n > 0)?;
+    let game = out.game.unwrap_or_default();
+    if game.is_empty() && template.contains("{game}") {
+        return None;
+    }
+    // yyyymmdd is kept for the default template's tests; recover it when present.
+    let yyyymmdd = default_yyyymmdd(file_name).unwrap_or_default();
+    Some(OutputName { game, yyyymmdd, n, ext: out.ext })
+}
+
+fn default_yyyymmdd(file_name: &str) -> Option<String> {
     let name = file_name.trim();
-    let (stem, ext) = split_ext(name);
-    if ext.is_empty() || !is_image_ext(&ext) {
-        return None;
-    }
-    // `GameName yyyymmdd nnn` — game may contain spaces; date and n are last.
+    let (stem, _) = split_ext(name);
+    // `GameName yyyymmdd nnn` — date is the second-to-last space-separated part.
     let mut parts = stem.rsplitn(3, ' ');
-    let n_s = parts.next()?;
+    let _n = parts.next()?;
     let date = parts.next()?;
-    let game = parts.next()?.trim();
-    if game.is_empty() {
-        return None;
-    }
-    if date.len() != 8 || !date.chars().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    if n_s.is_empty() || !n_s.chars().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    let n: u32 = n_s.parse().ok()?;
-    if n == 0 {
-        return None;
-    }
-    Some(OutputName { game: game.to_string(), yyyymmdd: date.to_string(), n, ext: ext.to_ascii_lowercase() })
+    if date.len() == 8 && date.chars().all(|c| c.is_ascii_digit()) { Some(date.to_string()) } else { None }
 }
 
 /// `001` … `999`, then `1000`, `1001`, … (no extra padding past 999).
 pub fn format_seq(n: u32) -> String {
-    if n < 1000 { format!("{n:03}") } else { format!("{n}") }
+    game_template::format_seq(n, 3)
 }
 
 pub fn yyyymmdd(taken: NaiveDateTime) -> String {
@@ -205,72 +220,43 @@ fn split_ext(name: &str) -> (&str, &str) {
     }
 }
 
-/// Build the file name `GameName yyyymmdd nnn.ext`.
+/// Build the file name `GameName yyyymmdd nnn.ext` (default template).
 pub fn output_file_name(game: &str, taken: NaiveDateTime, n: u32, ext: &str) -> String {
-    let game = sanitize_game_name(game);
-    let ext = ext.trim_start_matches('.').to_ascii_lowercase();
-    format!("{game} {} {}.{}", yyyymmdd(taken), format_seq(n), ext)
+    output_file_name_with(DEFAULT_FILENAME_TEMPLATE, game, 0, taken, n, ext)
+}
+
+/// Build a file name from a filename template. The extension is always appended.
+pub fn output_file_name_with(
+    template: &str,
+    game: &str,
+    app_id: u32,
+    taken: NaiveDateTime,
+    n: u32,
+    ext: &str,
+) -> String {
+    game_template::render_filename(template, &Ctx { game, app_id, taken, n, ext })
+}
+
+fn ctx_for<'a>(shot: &'a SteamShot, game: &'a str, n: u32) -> Ctx<'a> {
+    Ctx { game, app_id: shot.app_id, taken: shot.taken, n, ext: &shot.ext }
 }
 
 /// Destination folder for a shot (the file itself is not included).
 pub fn dest_dir(root: &Path, shot: &SteamShot, game: &str, opts: &FolderOptions, source: &Path) -> PathBuf {
-    if opts.rename_only {
-        return source.parent().unwrap_or(root).to_path_buf();
-    }
-    let mut dir =
-        if opts.in_place || opts.dest.as_os_str().is_empty() { root.to_path_buf() } else { opts.dest.clone() };
-    if opts.game_folder {
-        dir.push(sanitize_game_name(game));
-    }
-    if opts.year_folder {
-        dir.push(shot.taken.format("%Y").to_string());
-    }
-    if opts.month_folder {
-        let m = shot.taken.month();
-        let month = MONTHS[(m.saturating_sub(1) as usize).min(11)];
-        dir.push(format!("{month} {}", shot.taken.format("%Y")));
-    }
-    dir
+    game_template::dest_dir(
+        root,
+        source,
+        opts.rename_only,
+        opts.in_place,
+        &opts.dest,
+        &opts.folder_template,
+        &ctx_for(shot, game, 1),
+    )
 }
 
-/// Highest `nnn` already used for `game` in `dirs` (0 if none).
+/// Highest `nnn` already used for `game` in `dirs` (0 if none), default template.
 pub fn highest_existing_number(game: &str, dirs: &[&Path]) -> u32 {
-    let key = game_key(game);
-    if key.is_empty() {
-        return 0;
-    }
-    let mut max = 0u32;
-    for d in dirs {
-        walk_existing(d, &key, &mut max);
-    }
-    max
-}
-
-fn walk_existing(dir: &Path, key: &str, max: &mut u32) {
-    let Ok(rd) = fs::read_dir(dir) else { return };
-    for ent in rd.flatten() {
-        let p = ent.path();
-        let Ok(meta) = ent.metadata() else { continue };
-        if meta.is_dir() {
-            // skip obvious system / hidden folders
-            if let Some(n) = p.file_name().and_then(|n| n.to_str())
-                && (n.starts_with('.') || n.eq_ignore_ascii_case("System Volume Information"))
-            {
-                continue;
-            }
-            walk_existing(&p, key, max);
-            continue;
-        }
-        if !meta.is_file() {
-            continue;
-        }
-        let Some(name) = p.file_name().and_then(|n| n.to_str()) else { continue };
-        if let Some(out) = parse_output_name(name)
-            && game_key(&out.game) == key
-        {
-            *max = (*max).max(out.n);
-        }
-    }
+    game_template::highest_existing_number(game, dirs, DEFAULT_FILENAME_TEMPLATE)
 }
 
 /// Preview rows for image files that are Steam screenshots. Other files are
@@ -341,22 +327,39 @@ pub fn build_plan(root: &Path, rows: &[Row], opts: &FolderOptions) -> Plan {
             continue;
         }
         let key = game_key(&r.game);
-        let start = *next.entry(key.clone()).or_insert_with(|| highest_existing_number(&r.game, &search_refs));
+        let start = *next
+            .entry(key.clone())
+            .or_insert_with(|| game_template::highest_existing_number(&r.game, &search_refs, &opts.filename_template));
         let dir = dest_dir(root, &r.shot, &r.game, opts, &r.source);
         let mut n = start + 1;
-        let (dest, used_n) = loop {
-            let name = output_file_name(&r.game, r.shot.taken, n, &r.shot.ext);
+        let (dest, used_n, name) = loop {
+            let mut name =
+                output_file_name_with(&opts.filename_template, &r.game, r.shot.app_id, r.shot.taken, n, &r.shot.ext);
             let (p, collided) = unique_dest_for(&dir, &name, &reserved, Some(&r.source));
             // unique_dest_for may add " (1)"; we never want that — bump n instead.
             if collided || reserved.contains(&crate::plan::key(&p)) {
+                // Time-only templates (no {n}) produce the same name for every n.
+                // Append the counter so we never overwrite or loop forever.
+                let has_n = game_template::has_n_token(&opts.filename_template);
+                if !has_n {
+                    let (stem, ext) = split_ext(&name);
+                    let stem = if stem.is_empty() { "screenshot" } else { stem };
+                    name = format!("{stem} {}.{}", format_seq(n), ext);
+                    let (p2, collided2) = unique_dest_for(&dir, &name, &reserved, Some(&r.source));
+                    if collided2 || reserved.contains(&crate::plan::key(&p2)) {
+                        n += 1;
+                        continue;
+                    }
+                    break (p2, n, name);
+                }
                 n += 1;
                 continue;
             }
-            break (p, n);
+            break (p, n, name);
         };
         *next.get_mut(&key).unwrap() = used_n;
         reserved.insert(crate::plan::key(&dest));
-        assigned[i] = Some((dir, dest, output_file_name(&r.game, r.shot.taken, used_n, &r.shot.ext), r.include));
+        assigned[i] = Some((dir, dest, name, r.include));
     }
 
     for (i, r) in rows.iter().enumerate() {
@@ -391,6 +394,12 @@ pub fn build_plan(root: &Path, rows: &[Row], opts: &FolderOptions) -> Plan {
         item.warnings.extend(
             rename::windows_name_problems(&item.final_name()).into_iter().map(|w| format!("Windows name: {w}")),
         );
+        if include && utf16_len(&item.dest_path.to_string_lossy()) > MAX_PATH_UTF16 {
+            item.warnings.push(format!(
+                "Full path is longer than {} characters; some Windows programs cannot open it",
+                MAX_PATH_UTF16 + 1
+            ));
+        }
         items.push(item);
     }
 
@@ -528,10 +537,10 @@ pub fn uncached_ids(wanted: &[u32], cache: &HashMap<u32, String>) -> Vec<u32> {
     v
 }
 
-use chrono::Datelike;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::template::MONTHS;
     use std::fs;
     use std::path::Path;
 
@@ -764,6 +773,7 @@ mod tests {
             game_folder: true,
             year_folder: true,
             month_folder: true,
+            folder_template: game_template::folder_template_from_flags(true, true, true),
             ..FolderOptions::default()
         };
         let plan = build_plan(root, &rows, &opts);
@@ -782,10 +792,42 @@ mod tests {
     fn month_folder_style_matches_organize_tab() {
         assert_eq!(MONTHS[10], "November");
         let _taken = dt("20260305120000");
-        let opts =
-            FolderOptions { month_folder: true, game_folder: false, year_folder: false, ..FolderOptions::default() };
+        let opts = FolderOptions {
+            month_folder: true,
+            game_folder: false,
+            year_folder: false,
+            folder_template: game_template::folder_template_from_flags(false, false, true),
+            ..FolderOptions::default()
+        };
         let shot = shot("1_20260305120000_1.png");
         let dir = dest_dir(Path::new(r"D:\Shots"), &shot, "X", &opts, Path::new(r"D:\Shots\1_20260305120000_1.png"));
         assert_eq!(dir, Path::new(r"D:\Shots").join("March 2026"));
+    }
+
+    #[test]
+    fn custom_filename_template_continues_and_never_overwrites() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        fs::write(root.join("Dota 2 0003.png"), b"x").unwrap();
+        let src = {
+            let p = root.join("570_20261005120000_1.png");
+            fs::write(&p, b"y").unwrap();
+            p
+        };
+        let mut names = HashMap::new();
+        names.insert(570, "Dota 2".into());
+        let rows = analyze_files(&[src], &names);
+        let opts = FolderOptions {
+            rename_only: true,
+            filename_template: "{game} {n:4}".into(),
+            folder_template: String::new(),
+            game_folder: false,
+            ..FolderOptions::default()
+        };
+        let plan = build_plan(root, &rows, &opts);
+        assert_eq!(plan.items[0].final_name(), "Dota 2 0004.png");
+        assert!(plan.items[0].dest_path.ends_with("Dota 2 0004.png"));
+        // existing 0003 must remain
+        assert!(root.join("Dota 2 0003.png").is_file());
     }
 }

@@ -4,6 +4,28 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.1.1 – Game Screenshots name and folder templates (branch `v3-organimizer`, not released yet)
+- The Game Screenshots tab has user-editable **filename** and **folder**
+  templates, using the same token style as Organize folder names (`{YYYY}`,
+  `{MMMM}`, `{MM}`, `{DD}`, `{/}` for a subfolder). The default filename
+  `{game} {YYYY}{MM}{DD} {n}` still produces `GameName yyyymmdd nnn.ext`.
+  `{mm}` is minutes (so it does not clash with `{MM}` for month); `{n:4}`
+  sets the counter padding (it still grows past that width). The extension
+  is always appended.
+- The folder template default is `{game}` (Game folder on, Year and Month
+  off). The Year and Month checkboxes edit the template (ticking both gives
+  `{game}{/}{YYYY}{/}{MMMM} {YYYY}`). A typed `\` is the same as `{/}`.
+  Editing the text by hand overrides the checkboxes; they follow the
+  template where they can.
+- Each field has a live example, a Reset to default button, and validation
+  (unknown token, empty name, illegal characters). If the filename has no
+  `{n}` and no time token (`{HH}`, `{mm}`, `{ss}`), Organimizer warns and
+  appends `{n}` so names stay unique. Both templates are saved in
+  Organimizer.ini.
+- Counter continuation still works with a custom filename template: existing
+  files that match the template set the next number for that game. Existing
+  files are never overwritten.
+
 ## 3.1.0 – Game Screenshots tab (branch `v3-organimizer`, not released yet)
 - A third tab, **Game Screenshots**, sits beside Organize and Movies & TV. It
   finds Steam screenshot names (`270880_20261121133319_1.png`: app id, date

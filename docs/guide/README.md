@@ -4,7 +4,7 @@ Organimizer is a Windows app from PrimeCrew Software (formerly PhotoSorter). It 
 
 - **Organize** renames files with an ordered list of rules and can sort them into date folders such as `March 2024`.
 - **Movies & TV** organizes movies and TV episodes into the folder layout Plex, Jellyfin, Emby and Kodi expect.
-- **Game Screenshots** renames Steam screenshots with the game name, date and a per-game number, with optional Game / Year / Month folders.
+- **Game Screenshots** renames Steam screenshots with the game name, date and a per-game number, using editable filename and folder templates (Game / Year / Month, or your own).
 
 You always check a preview first. Nothing changes on disk until you click **Apply** and confirm. **Undo last run** puts everything back.
 
@@ -18,7 +18,7 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 4. [Presets](presets.md): save and load rule chains and folder options, and what “Loads” means
 5. [Movies & TV](movies-and-tv.md): Rename only or Full sort, naming, folder fixes, Episode titles, subtitles, amber and red rows, Apply and Undo
 6. [Looking up titles on TMDB](lookup.md): the optional online lookup, and how to get a free API key
-7. [Game Screenshots](game-screenshots.md): Steam screenshot names, game-name cache, numbering, folders, Apply and Undo
+7. [Game Screenshots](game-screenshots.md): Steam screenshot names, game-name cache, templates, numbering, folders, Apply and Undo
 8. [Options, safety and shortcuts](options.md): appearance, updates, file types, portable or installed, what is never overwritten, keyboard shortcuts
 
 ## Opening this guide from the app

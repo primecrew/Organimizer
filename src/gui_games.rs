@@ -1,9 +1,12 @@
-//! 3.1.0 Game Screenshots tab. A child module of `gui`, so it works
+//! 3.1.0+ Game Screenshots tab. A child module of `gui`, so it works
 //! directly on `App`'s fields. Scan / Apply / Undo reuse `ops` and `Plan`.
 
 use super::v3::{dest_text, dot_label, recent_menu};
 use super::*;
 use organimizer::filetypes::{Filter, TypeGroup};
+use organimizer::game_template::{
+    self, DEFAULT_FILENAME_TEMPLATE, DEFAULT_FOLDER_TEMPLATE, FILENAME_TOKEN_LEGEND, FOLDER_TOKEN_LEGEND,
+};
 use organimizer::settings::push_recent;
 use organimizer::steam::{self, Confidence, FolderOptions, Row};
 use std::collections::HashMap;
@@ -118,6 +121,8 @@ impl App {
             game_folder: self.s.games.game_folder,
             year_folder: self.s.games.year_folder,
             month_folder: self.s.games.month_folder,
+            filename_template: self.s.games.filename_template.clone(),
+            folder_template: self.s.games.folder_template.clone(),
         }
     }
 
@@ -636,17 +641,26 @@ impl App {
                         ui.label(RichText::new("Folders").strong());
                         let before = (self.s.games.game_folder, self.s.games.year_folder, self.s.games.month_folder);
                         ui.checkbox(&mut self.s.games.game_folder, "Game folder")
-                            .on_hover_text("A folder named after the game (on by default)");
-                        ui.checkbox(&mut self.s.games.year_folder, "Year").on_hover_text("A YYYY folder, e.g. 2026");
+                            .on_hover_text("A folder named after the game (on by default). Edits the folder template.");
+                        ui.checkbox(&mut self.s.games.year_folder, "Year").on_hover_text(
+                            "A {YYYY} folder, e.g. 2026. Edits the folder template.",
+                        );
                         ui.checkbox(&mut self.s.games.month_folder, "Month").on_hover_text(
-                            "A Month YYYY folder, same wording as the Organize tab (e.g. November 2026)",
+                            "A {MMMM} {YYYY} folder, same wording as the Organize tab (e.g. November 2026). Edits the folder template.",
                         );
                         if before != (self.s.games.game_folder, self.s.games.year_folder, self.s.games.month_folder) {
+                            self.s.games.folder_template = game_template::folder_template_from_flags(
+                                self.s.games.game_folder,
+                                self.s.games.year_folder,
+                                self.s.games.month_folder,
+                            );
                             self.save_settings();
                             self.games.plan_dirty = true;
                         }
                     });
+                    self.games_folder_template_row(ui, fs);
                 }
+                self.games_filename_template_row(ui, fs);
                 if let Some(p) = self.games_dest_problem() {
                     ui.label(RichText::new(p).color(red()).small());
                 }
@@ -680,6 +694,98 @@ impl App {
             });
             ui.add_space(4.0);
         });
+    }
+
+    fn games_filename_template_row(&mut self, ui: &mut egui::Ui, fs: f32) {
+        ui.horizontal(|ui| {
+            ui.add_space(fs * 1.2);
+            ui.label(RichText::new("Filename").strong()).on_hover_text(FILENAME_TOKEN_LEGEND);
+            let before = self.s.games.filename_template.clone();
+            ui.add(
+                egui::TextEdit::singleline(&mut self.s.games.filename_template)
+                    .id_salt("games-filename-template")
+                    .desired_width(fs * 22.0)
+                    .font(egui::TextStyle::Monospace)
+                    .hint_text(DEFAULT_FILENAME_TEMPLATE),
+            );
+            if ui
+                .small_button("Reset")
+                .on_hover_text(format!("Reset to default: {DEFAULT_FILENAME_TEMPLATE}"))
+                .clicked()
+            {
+                self.s.games.filename_template = DEFAULT_FILENAME_TEMPLATE.to_string();
+            }
+            if before != self.s.games.filename_template {
+                self.save_settings();
+                self.games.plan_dirty = true;
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.add_space(fs * 1.2);
+            ui.label(RichText::new("Example").weak().small());
+            ui.label(
+                RichText::new(game_template::filename_example(&self.s.games.filename_template))
+                    .strong()
+                    .small()
+                    .color(accent(ui)),
+            );
+        });
+        for w in game_template::check_filename_template(&self.s.games.filename_template) {
+            ui.horizontal(|ui| {
+                ui.add_space(fs * 1.2);
+                ui.label(RichText::new(format!("⚠ {w}")).color(amber()).small());
+            });
+        }
+    }
+
+    fn games_folder_template_row(&mut self, ui: &mut egui::Ui, fs: f32) {
+        ui.horizontal(|ui| {
+            ui.add_space(fs * 1.2);
+            ui.label(RichText::new("Template").strong()).on_hover_text(FOLDER_TOKEN_LEGEND);
+            let before = self.s.games.folder_template.clone();
+            ui.add(
+                egui::TextEdit::singleline(&mut self.s.games.folder_template)
+                    .id_salt("games-folder-template")
+                    .desired_width(fs * 22.0)
+                    .font(egui::TextStyle::Monospace)
+                    .hint_text(DEFAULT_FOLDER_TEMPLATE),
+            );
+            if ui
+                .small_button("Reset")
+                .on_hover_text(format!("Reset to default: {DEFAULT_FOLDER_TEMPLATE} (Game folder on)"))
+                .clicked()
+            {
+                self.s.games.folder_template = DEFAULT_FOLDER_TEMPLATE.to_string();
+                self.s.games.game_folder = true;
+                self.s.games.year_folder = false;
+                self.s.games.month_folder = false;
+            }
+            if before != self.s.games.folder_template {
+                if let Some((g, y, m)) = game_template::flags_from_folder_template(&self.s.games.folder_template) {
+                    self.s.games.game_folder = g;
+                    self.s.games.year_folder = y;
+                    self.s.games.month_folder = m;
+                }
+                self.save_settings();
+                self.games.plan_dirty = true;
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.add_space(fs * 1.2);
+            ui.label(RichText::new("Example").weak().small());
+            ui.label(
+                RichText::new(game_template::folder_example(&self.s.games.folder_template))
+                    .strong()
+                    .small()
+                    .color(accent(ui)),
+            );
+        });
+        for w in game_template::check_folder_template(&self.s.games.folder_template) {
+            ui.horizontal(|ui| {
+                ui.add_space(fs * 1.2);
+                ui.label(RichText::new(format!("⚠ {w}")).color(amber()).small());
+            });
+        }
     }
 
     fn games_open_editor(&mut self) {
@@ -973,7 +1079,17 @@ impl App {
                         ui.label(r.shot.app_id.to_string());
                     });
                     row.col(|ui| {
-                        ui.add(egui::Label::new(RichText::new(&r.why).weak().small()).truncate()).on_hover_text(&r.why);
+                        let mut notes = r.why.clone();
+                        if let Some(it) = it {
+                            for w in &it.warnings {
+                                if !notes.is_empty() {
+                                    notes.push(' ');
+                                }
+                                notes.push_str(w);
+                            }
+                        }
+                        let color = if it.is_some_and(|it| !it.warnings.is_empty()) { amber() } else { ui.visuals().weak_text_color() };
+                        ui.add(egui::Label::new(RichText::new(&notes).color(color).small()).truncate()).on_hover_text(&notes);
                     });
                 });
             });
