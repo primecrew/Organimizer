@@ -102,18 +102,18 @@ The TMDB key and lookup steps are in **Getting a TMDB API key** and
 ## Plex tab
 
 This chapter explains the naming conventions Plex Media Server expects
-(Jellyfin, Emby and Kodi use the same layout).
-and how Organimizer uses them. The rules here follow Plex's official
-support articles (listed at the end of this chapter). Organimizer does
-not invent extra folder names or suffixes.
+(Jellyfin, Emby and Kodi use the same layout) and how Organimizer uses
+them. The rules here follow Plex's official support articles (listed at
+the end of this chapter). Organimizer does not invent extra folder names
+or suffixes.
 
 Open this chapter from the Movies & TV tab with **Help > Plex naming
 conventions...**, the **Plex naming conventions (Help)** button on an
-empty Plex tab, or **Help (F1)** and the Contents line "Plex tab".
+empty Movies & TV tab, or **Help (F1)** and the Contents line "Plex tab".
 (Windows opens HELP.md in the default app for .md files, often Notepad,
 which starts at the top of the file.)
 
-### What the Plex tab does
+### What the Movies & TV tab does
 
 1. Click the **Movies & TV** tab.
 2. **Source:** choose the folder with your movies or episodes and click
@@ -125,6 +125,10 @@ which starts at the top of the file.)
    your Movies library folder and episodes into your TV shows folder.
    Plex itself works best when movies and TV shows are in **separate
    library folders**.
+   **Episode titles** (on by default): new names include the episode name,
+   for example `Show (2015) - s01e03 - Episode Title`. Confirming a show
+   on TMDB fills titles for every episode of that show. Turn it off to
+   drop episode titles from new names.
 4. Check the preview: type (Movie, TV episode, Extra, Skip), the new
    location, and the **Why** column (plain-language reasons). The colored
    mark is confidence: green = high, amber = medium, red = low. Click a
@@ -141,7 +145,7 @@ which starts at the top of the file.)
 
 ### Rename only or Full sort
 
-Pick the mode at the top of the Plex tab (step 2). If you change it after
+Pick the mode at the top of the Movies & TV tab (step 2). If you change it after
 a scan, click **Rescan**.
 
 **Rename only** (the default) - your folders are already in place, the
@@ -696,7 +700,7 @@ Good to know:
 |--------|---------------|
 | Ctrl+N | New Project   |
 | Ctrl+O | Open Folder...  |
-| F1     | This help (on the Plex tab, start at the Contents line "Plex tab") |
+| F1     | This help (on the Movies & TV tab, start at the Contents line "Plex tab") |
 
 ## About and license
 

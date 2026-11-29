@@ -44,7 +44,7 @@ impl SubtitleContent {
 /// Read and classify a subtitle file. `None` if the path cannot be read.
 pub fn read_subtitle_file(path: &Path) -> Option<SubtitleContent> {
     let ext = path.extension()?.to_string_lossy().to_ascii_lowercase();
-    let mut file = File::open(path).ok()?;
+    let file = File::open(path).ok()?;
     let mut buf = Vec::new();
     file.take(SUBTITLE_READ_MAX).read_to_end(&mut buf).ok()?;
     let text = decode_subtitle_bytes(&buf);

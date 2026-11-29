@@ -1,9 +1,10 @@
 # Organimizer 3.0.7 - test summary
 
 Branch `v3-organimizer`, not released. Automated tests for 3.0.7 ran on
-Linux. The 3.0.6 Wine smoke below was not re-run (this drop is commit-only;
-no installer or zip yet). Please test on Windows before merging, tagging
-or releasing.
+Linux. A Wine smoke of the 3.0.7 installer and portable build was run on
+an isolated Xvfb display and Wine prefix (screenshots in
+`docs/v3/screenshots/` were refreshed). Please test on Windows before
+merging, tagging or releasing.
 
 ## Automated
 
@@ -136,3 +137,25 @@ Own Xvfb `:96` and prefix `ps306-test/prefix`. Shared displays and prefixes were
 
 Screenshots for the user guide (`docs/v3/USER-GUIDE.md`) use sample folders on a Wine `D:` drive only.
 | Release build (`scripts/build-release.sh`): `Organimizer-v3.0.6-setup.exe`, `Organimizer-v3.0.6-win64.zip`, `Organimizer-v3.0.6-SHA256SUMS.txt`; silent install (`/S`) in a fresh Wine prefix puts Organimizer.exe (same SHA-256 as the build), docs and the Start Menu shortcut `PrimeCrew Software\Organimizer.lnk` in place; the installed app starts as v3.0.6 with an empty Source box and settings in `%APPDATA%\PrimeCrew Software\Organimizer` | OK |
+
+## 3.0.7 Wine smoke (own Xvfb display and Wine prefix)
+
+Own Xvfb `:97` and prefix `ps307-test/prefix`. Shared displays and prefixes were not touched.
+User-guide screenshots were recaptured so they show the **Movies & TV** tab
+(was Plex Media), v3.0.7, and the **Episode titles** checkbox (on by default).
+Dummy folders only (`D:\Photos`, `D:\TV Shows`, `D:\Movies`, `D:\Downloads`).
+
+| Check | Result |
+|---|---|
+| Portable launch; header shows v3.0.7; top tab is **Movies & TV**; empty state heading is "Movies & TV"; **Episode titles** is visible and on | OK (screenshots `plex-recent-dropdown.png`, `help-f1-notepad.png`) |
+| Rename only (default) Scan of `D:\TV Shows`: folder fixes unticked; the Low row (`Downloads\Season 1\Episode 4.mkv`) starts **unticked**; episode titles appear in new names (`Firefly - s01e01 - Serenity.mkv`); Apply is "rename 7 files" | OK (screenshot `plex-rename-only.png`) |
+| Clicking the Low row opens **Correct this file** (title missing, Confidence: Low) | OK (screenshot `plex-doubtful-row.png`) |
+| Full sort of `D:\Downloads`: Medium (trailer) and Low (Some Home Video) rows start **unticked** ("not moved - Not included"); Apply is "move 5 files into the Plex layout" | OK (screenshot `plex-full-sort.png`) |
+| Destination **Library folders** shows Movies / TV shows fields | OK (screenshot `plex-full-sort-library-folders.png`) |
+| Type-the-name prompt from Look up on the Low "Some Home Video" row | OK (screenshot `plex-type-the-title.png`) |
+| Full sort Apply / Undo on `D:\Downloads` (5 ticked files); Undo confirm shows the dummy-folder undo log; Undo restored every file | OK (screenshots `plex-apply-confirm.png`, `plex-undo-confirm.png`) |
+| Organize tab starts empty; Recent lists the INI folders; picking Camera Roll shows the live preview | OK (screenshots `organize-recent-dropdown.png`, `organize-tab.png`) |
+| F1 opens HELP.md in Notepad; help starts at Organimizer 3.0.7 and Quick start: Movies & TV | OK (screenshot `help-f1-notepad.png`) |
+| Official portable exe (SHA-256 `7178d945f6f10165ea157547d935d4c21a3699b42ccf8111ec5bb546eb9d4568`) launched on the same display/prefix: Movies & TV tab, Episode titles on, Rename only preview of a dummy folder; Medium and Low rows start **unticked** | OK |
+| Release build (`scripts/build-release.sh`): `Organimizer-v3.0.7-setup.exe`, `Organimizer-v3.0.7-win64.zip`, `Organimizer-v3.0.7-SHA256SUMS.txt` in `dist/` and copied to `dist/v3.0.7/` | OK: setup `dd2ab41fd08fa77edfb87b6d112de042d77d17141f6368ca1b5f538ea991e1a1`, zip `43fc538291af05d3193457adfdbeba8d08447c14fe2308568fb0d90b931207b2`, exe `7178d945f6f10165ea157547d935d4c21a3699b42ccf8111ec5bb546eb9d4568` |
+
