@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
+use crate::file_times::FileStamp;
 use crate::plan::{Plan, Status, same_file, unique_dest_for};
 
 pub const UNDO_PREFIX: &str = "Organimizer-undo-";
@@ -53,6 +54,8 @@ pub struct RunReport {
     pub skipped: usize,
     pub copied_across_devices: usize,
     pub errors: Vec<(PathBuf, String)>,
+    /// Date-restore problems (the move itself succeeded).
+    pub warnings: Vec<(PathBuf, String)>,
     pub undo_log: Option<PathBuf>,
     pub cancelled: bool,
 }
@@ -62,6 +65,8 @@ pub struct UndoReport {
     pub restored: usize,
     pub dirs_removed: usize,
     pub errors: Vec<(PathBuf, String)>,
+    /// Date-restore problems (the file was still moved back).
+    pub warnings: Vec<(PathBuf, String)>,
     pub log_path: PathBuf,
 }
 
@@ -73,9 +78,39 @@ fn is_cross_device(e: &io::Error) -> bool {
     matches!(e.raw_os_error(), Some(18) if cfg!(unix)) || matches!(e.raw_os_error(), Some(17) if cfg!(windows))
 }
 
+/// Result of a single file move.
+pub struct MoveOutcome {
+    pub copied_across_devices: bool,
+    /// Set when **Keep original dates** could not be applied; the move itself
+    /// succeeded.
+    pub date_warning: Option<String>,
+}
+
 /// Move one file without ever overwriting. Returns true if a copy+delete was
-/// needed (different volume).
+/// needed (different volume). Dates are not restored (see [`move_file_ex`]).
 pub fn move_file(from: &Path, to: &Path) -> io::Result<bool> {
+    Ok(move_file_ex(from, to, false)?.copied_across_devices)
+}
+
+/// Like [`move_file`], and when `keep_dates` is set, capture Created /
+/// Modified / Accessed before the operation and write them back afterwards.
+/// A failure to restore dates is reported in [`MoveOutcome::date_warning`]
+/// and does not fail the move.
+pub fn move_file_ex(from: &Path, to: &Path, keep_dates: bool) -> io::Result<MoveOutcome> {
+    let (stamp, capture_err) = if keep_dates {
+        match FileStamp::capture(from) {
+            Ok(s) => (Some(s), None),
+            Err(e) => (None, Some(format!("Could not read original dates: {e}"))),
+        }
+    } else {
+        (None, None)
+    };
+    let copied = move_file_inner(from, to)?;
+    let date_warning = if let Some(s) = stamp { s.restore(to).err().or(capture_err) } else { capture_err };
+    Ok(MoveOutcome { copied_across_devices: copied, date_warning })
+}
+
+fn move_file_inner(from: &Path, to: &Path) -> io::Result<bool> {
     if to.exists() {
         if from != to && same_file(from, to) {
             // case-only rename on a case-insensitive drive (a.JPG -> a.jpg)
@@ -198,8 +233,19 @@ pub fn undo_log_dir(plan: &Plan) -> PathBuf {
     }
 }
 
-/// Execute the `Move` items of a plan.
+/// Execute the `Move` items of a plan. Dates are kept (the default).
 pub fn execute(plan: &Plan, cancel: &AtomicBool, progress: &mut dyn FnMut(usize, usize, &Path)) -> RunReport {
+    execute_with(plan, cancel, progress, true)
+}
+
+/// Execute a plan. When `keep_dates` is true, each file's Created, Modified
+/// and Accessed times are restored after the move or rename.
+pub fn execute_with(
+    plan: &Plan,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(usize, usize, &Path),
+    keep_dates: bool,
+) -> RunReport {
     let mut report = RunReport::default();
     // If the plan renames the scanned folder itself, write the log in the
     // parent so it is not inside the folder being renamed and Undo can
@@ -288,11 +334,14 @@ pub fn execute(plan: &Plan, cancel: &AtomicBool, progress: &mut dyn FnMut(usize,
         } else {
             item.dest_path.clone()
         };
-        match move_file(&item.source, &dest) {
-            Ok(copied) => {
+        match move_file_ex(&item.source, &dest, keep_dates) {
+            Ok(out) => {
                 report.moved += 1;
-                if copied {
+                if out.copied_across_devices {
                     report.copied_across_devices += 1;
+                }
+                if let Some(w) = out.date_warning {
+                    report.warnings.push((dest.clone(), w));
                 }
                 log.moves.push(MoveRecord { from: item.source.clone(), to: dest, is_dir: false });
                 dirty += 1;
@@ -363,8 +412,14 @@ pub fn read_log(path: &Path) -> io::Result<UndoLog> {
     serde_json::from_slice(&data).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
-/// Undo the run recorded in `log_path`.
+/// Undo the run recorded in `log_path`. Dates are kept (the default).
 pub fn undo(log_path: &Path, progress: &mut dyn FnMut(usize, usize)) -> UndoReport {
+    undo_with(log_path, progress, true)
+}
+
+/// Undo a run. When `keep_dates` is true, each file's timestamps are
+/// restored after it is moved back.
+pub fn undo_with(log_path: &Path, progress: &mut dyn FnMut(usize, usize), keep_dates: bool) -> UndoReport {
     let mut report = UndoReport { log_path: log_path.to_path_buf(), ..Default::default() };
     let log = match read_log(log_path) {
         Ok(l) => l,
@@ -405,8 +460,13 @@ pub fn undo(log_path: &Path, progress: &mut dyn FnMut(usize, usize)) -> UndoRepo
             remaining.push(m.clone());
             continue;
         }
-        match move_file(&m.to, &m.from) {
-            Ok(_) => report.restored += 1,
+        match move_file_ex(&m.to, &m.from, keep_dates) {
+            Ok(out) => {
+                report.restored += 1;
+                if let Some(w) = out.date_warning {
+                    report.warnings.push((m.from.clone(), w));
+                }
+            }
             Err(e) => {
                 report.errors.push((m.to.clone(), format!("Move back failed: {e}")));
                 remaining.push(m.clone());
@@ -973,5 +1033,55 @@ mod tests {
         let it = &plan.items[0];
         assert_eq!(it.status, Status::Move);
         assert!(it.warnings.iter().any(|w| w.contains("longer than 260")), "{:?}", it.warnings);
+    }
+
+    #[test]
+    fn keep_dates_survives_rename_and_undo() {
+        use crate::file_times::{self, FileStamp, times_close};
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        let src = r.join("a.jpg");
+        touch(&src, MAR_2024, "a");
+        let t = SystemTime::UNIX_EPOCH + Duration::from_secs(MAR_2024);
+        file_times::set_known(&src, t).unwrap();
+        let before = FileStamp::capture(&src).unwrap();
+        let plan = plan_with(r, &mod_opts(true), &[]);
+        let dest = plan
+            .items
+            .iter()
+            .find(|i| i.status == Status::Move)
+            .map(|i| i.dest_path.clone())
+            .expect("a file should be planned to move");
+        let no = AtomicBool::new(false);
+        let rep = execute_with(&plan, &no, &mut |_, _, _| {}, true);
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+        assert!(dest.is_file());
+        let after = FileStamp::capture(&dest).unwrap();
+        assert!(times_close(after.modified.unwrap(), before.modified.unwrap(), Duration::from_secs(2)));
+        let log = rep.undo_log.expect("undo log");
+        let u = undo_with(&log, &mut |_, _| {}, true);
+        assert!(u.errors.is_empty(), "{:?}", u.errors);
+        assert!(u.warnings.is_empty(), "{:?}", u.warnings);
+        assert!(src.is_file());
+        let back = FileStamp::capture(&src).unwrap();
+        assert!(times_close(back.modified.unwrap(), before.modified.unwrap(), Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn move_file_ex_restores_dates_on_same_volume_rename() {
+        use crate::file_times::{self, FileStamp, times_close};
+        let d = tempfile::tempdir().unwrap();
+        let a = d.path().join("a.jpg");
+        fs::create_dir(d.path().join("sub")).unwrap();
+        let dest = d.path().join("sub/a.jpg");
+        fs::write(&a, b"data").unwrap();
+        let t = SystemTime::UNIX_EPOCH + Duration::from_secs(MAR_2024);
+        file_times::set_known(&a, t).unwrap();
+        let out = move_file_ex(&a, &dest, true).unwrap();
+        assert!(!out.copied_across_devices);
+        assert!(out.date_warning.is_none(), "{:?}", out.date_warning);
+        let back = FileStamp::capture(&dest).unwrap();
+        assert!(times_close(back.modified.unwrap(), t, Duration::from_secs(2)));
     }
 }

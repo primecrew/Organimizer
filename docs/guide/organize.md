@@ -48,9 +48,9 @@ The table shows the current name, the new name or folder, and why. It updates as
 
 ## 6. Apply and Undo
 
-**Apply** asks you to confirm, writes an undo log into the chosen folder, then renames and moves the files. Existing files are never overwritten or deleted.
+**Apply** asks you to confirm, writes an undo log into the chosen folder, then renames and moves the files. Existing files are never overwritten or deleted. **Keep original dates** (on by default, also in Tools › Options) restores each file’s Created, Modified and Accessed times after the move; see [File dates](options.md#file-dates).
 
-**Undo last run** reads that log and puts every file back. It is enabled when the chosen folder has an undo log (including logs written by PhotoSorter). **File › Undo Last Run…** and **Tools › Open Undo Log Folder** go to the same place.
+**Undo last run** reads that log and puts every file back, including those original dates when the option is on. It is enabled when the chosen folder has an undo log (including logs written by PhotoSorter). **File › Undo Last Run…** and **Tools › Open Undo Log Folder** go to the same place.
 
 **File › New Project** (Ctrl+N) clears the folder, the preview and the results, and resets the rename rules and the output options to defaults. Saved presets, file types, theme and the window layout stay. It never moves, renames or deletes a file. It asks first if the preview has unapplied changes, the last Apply was not undone, or the rules are not saved as a preset.
 

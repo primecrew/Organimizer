@@ -153,8 +153,8 @@ If two files of the same language still cannot be told apart, the second uses th
 
 ![The Apply confirmation for a Movies & TV run, summarising how many files will be renamed or moved, with a clear confirm action.](images/movies-tv-apply-confirm.png)
 
-**Apply** asks you to confirm, writes an undo log into the scanned folder (or into its parent, if you ticked a rename of the starting folder itself), then applies the ticked rows. Existing files are never overwritten; a taken name gets ` (1)`.
+**Apply** asks you to confirm, writes an undo log into the scanned folder (or into its parent, if you ticked a rename of the starting folder itself), then applies the ticked rows. Existing files are never overwritten; a taken name gets ` (1)`. **Keep original dates** (on by default, also in Tools › Options) restores each file’s Created, Modified and Accessed times after the move; see [File dates](options.md#file-dates). Folders that are created or only renamed are not stamped.
 
-**Undo last run** moves everything back, including folder-name fixes. It asks you to confirm first, the same way Apply does.
+**Undo last run** moves everything back, including folder-name fixes, and restores those file dates when the option is on. It asks you to confirm first, the same way Apply does.
 
 Next: [Looking up titles on TMDB](lookup.md)

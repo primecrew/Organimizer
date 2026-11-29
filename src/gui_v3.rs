@@ -880,10 +880,11 @@ impl App {
                         }
                     }
                     self.plex.status = format!(
-                        "Done: {} files / folders renamed or moved, {} errors{}. Undo is available.",
+                        "Done: {} files / folders renamed or moved, {} errors{}.{} Undo is available.",
                         rep.moved,
                         rep.errors.len(),
-                        if rep.cancelled { " (canceled)" } else { "" }
+                        if rep.cancelled { " (canceled)" } else { "" },
+                        date_warning_suffix(rep.warnings.len())
                     );
                     self.plex.report = Some(rep);
                     self.plex_after_disk_change();
@@ -901,10 +902,11 @@ impl App {
                         }
                     }
                     self.plex.status = format!(
-                        "Undo: {} files restored, {} empty folders removed, {} problems.",
+                        "Undo: {} files restored, {} empty folders removed, {} problems.{}",
                         rep.restored,
                         rep.dirs_removed,
-                        rep.errors.len()
+                        rep.errors.len(),
+                        date_warning_suffix(rep.warnings.len())
                     );
                     self.plex.undo_report = Some(rep);
                     self.plex_after_disk_change();
@@ -984,35 +986,46 @@ impl App {
         } else {
             "Moving files into the library layout…".into()
         };
+        let keep_dates = self.s.keep_original_dates;
         self.plex.worker = Some(spawn_plex(ctx, PlexJob::Apply, move |tx, cancel, ctx| {
             let mut t = Ticker::new();
-            let rep = ops::execute(&plan, &cancel, &mut |i, n, p| {
-                if t.due() {
-                    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let _ = tx.send(PlexMsg::Progress {
-                        text: format!("Moving {i} / {n}  {name}"),
-                        frac: if n == 0 { 1.0 } else { i as f32 / n as f32 },
-                    });
-                    ctx.request_repaint();
-                }
-            });
+            let rep = ops::execute_with(
+                &plan,
+                &cancel,
+                &mut |i, n, p| {
+                    if t.due() {
+                        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        let _ = tx.send(PlexMsg::Progress {
+                            text: format!("Moving {i} / {n}  {name}"),
+                            frac: if n == 0 { 1.0 } else { i as f32 / n as f32 },
+                        });
+                        ctx.request_repaint();
+                    }
+                },
+                keep_dates,
+            );
             let _ = tx.send(PlexMsg::Applied(rep));
         }));
     }
 
     fn plex_start_undo(&mut self, ctx: &egui::Context, log: PathBuf) {
         self.plex.status = "Undoing the last run…".into();
+        let keep_dates = self.s.keep_original_dates;
         self.plex.worker = Some(spawn_plex(ctx, PlexJob::Undo, move |tx, _cancel, ctx| {
             let mut t = Ticker::new();
-            let rep = ops::undo(&log, &mut |i, n| {
-                if t.due() {
-                    let _ = tx.send(PlexMsg::Progress {
-                        text: format!("Restoring {i} / {n}"),
-                        frac: if n == 0 { 1.0 } else { i as f32 / n as f32 },
-                    });
-                    ctx.request_repaint();
-                }
-            });
+            let rep = ops::undo_with(
+                &log,
+                &mut |i, n| {
+                    if t.due() {
+                        let _ = tx.send(PlexMsg::Progress {
+                            text: format!("Restoring {i} / {n}"),
+                            frac: if n == 0 { 1.0 } else { i as f32 / n as f32 },
+                        });
+                        ctx.request_repaint();
+                    }
+                },
+                keep_dates,
+            );
             let _ = tx.send(PlexMsg::Undone(rep));
         }));
     }
@@ -1443,6 +1456,9 @@ impl App {
                         Err(e) => self.plex.status = format!("Cannot read undo log: {e}"),
                     }
                 }
+                if keep_dates_checkbox(ui, &mut self.s.keep_original_dates).changed() {
+                    self.save_settings();
+                }
                 ui.add_space(8.0);
                 ui.add(
                     egui::Label::new(
@@ -1465,12 +1481,17 @@ impl App {
                 ui.add_space(6.0);
                 let text = if let Some(rep) = &self.plex.report {
                     format!(
-                        "Last run: {} files moved, {} errors. Scan again to check the result.",
+                        "Last run: {} files moved, {} errors.{} Scan again to check the result.",
                         rep.moved,
-                        rep.errors.len()
+                        rep.errors.len(),
+                        date_warning_suffix(rep.warnings.len())
                     )
                 } else if let Some(rep) = &self.plex.undo_report {
-                    format!("Undo: {} files restored. Scan again to check the result.", rep.restored)
+                    format!(
+                        "Undo: {} files restored.{} Scan again to check the result.",
+                        rep.restored,
+                        date_warning_suffix(rep.warnings.len())
+                    )
                 } else {
                     "Choose the folder with your movies or TV episodes and click Scan.\n\
                      Rename only (default): your folders are already right, each file is renamed where it is.\n\

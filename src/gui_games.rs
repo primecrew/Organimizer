@@ -390,18 +390,24 @@ impl App {
         self.games.status =
             if self.s.games.rename_only { "Renaming files…".into() } else { "Moving files…".into() };
         self.status = self.games.status.clone();
+        let keep_dates = self.s.keep_original_dates;
         self.games.worker = Some(spawn_game(ctx, GameJob::Apply, move |tx, cancel, ctx| {
             let mut t = Ticker::new();
-            let rep = ops::execute(&plan, &cancel, &mut |i, n, p| {
-                if t.due() {
-                    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let _ = tx.send(GameMsg::Progress {
-                        text: format!("Moving {i} / {n}  {name}"),
-                        frac: if n == 0 { 1.0 } else { i as f32 / n as f32 },
-                    });
-                    ctx.request_repaint();
-                }
-            });
+            let rep = ops::execute_with(
+                &plan,
+                &cancel,
+                &mut |i, n, p| {
+                    if t.due() {
+                        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        let _ = tx.send(GameMsg::Progress {
+                            text: format!("Moving {i} / {n}  {name}"),
+                            frac: if n == 0 { 1.0 } else { i as f32 / n as f32 },
+                        });
+                        ctx.request_repaint();
+                    }
+                },
+                keep_dates,
+            );
             let _ = tx.send(GameMsg::Applied(rep));
         }));
     }
@@ -409,17 +415,22 @@ impl App {
     fn games_start_undo(&mut self, ctx: &egui::Context, log: PathBuf) {
         self.games.status = "Undoing the last run…".into();
         self.status = self.games.status.clone();
+        let keep_dates = self.s.keep_original_dates;
         self.games.worker = Some(spawn_game(ctx, GameJob::Undo, move |tx, _cancel, ctx| {
             let mut t = Ticker::new();
-            let rep = ops::undo(&log, &mut |i, n| {
-                if t.due() {
-                    let _ = tx.send(GameMsg::Progress {
-                        text: format!("Restoring {i} / {n}"),
-                        frac: if n == 0 { 1.0 } else { i as f32 / n as f32 },
-                    });
-                    ctx.request_repaint();
-                }
-            });
+            let rep = ops::undo_with(
+                &log,
+                &mut |i, n| {
+                    if t.due() {
+                        let _ = tx.send(GameMsg::Progress {
+                            text: format!("Restoring {i} / {n}"),
+                            frac: if n == 0 { 1.0 } else { i as f32 / n as f32 },
+                        });
+                        ctx.request_repaint();
+                    }
+                },
+                keep_dates,
+            );
             let _ = tx.send(GameMsg::Undone(rep));
         }));
     }
@@ -516,10 +527,11 @@ impl App {
                     self.games.report = Some(rep);
                     self.games.status = {
                         let r = self.games.report.as_ref().unwrap();
+                        let dates = date_warning_suffix(r.warnings.len());
                         if r.errors.is_empty() {
-                            format!("Done. {} files moved or renamed. Click Scan to check the result.", r.moved)
+                            format!("Done. {} files moved or renamed.{dates} Click Scan to check the result.", r.moved)
                         } else {
-                            format!("Finished with {} errors ({} files moved).", r.errors.len(), r.moved)
+                            format!("Finished with {} errors ({} files moved).{dates}", r.errors.len(), r.moved)
                         }
                     };
                     self.status = self.games.status.clone();
@@ -530,7 +542,11 @@ impl App {
                     self.games.undo_report = Some(rep);
                     self.games.status = {
                         let r = self.games.undo_report.as_ref().unwrap();
-                        format!("Undo: {} files restored. Click Scan to check the result.", r.restored)
+                        format!(
+                            "Undo: {} files restored.{} Click Scan to check the result.",
+                            r.restored,
+                            date_warning_suffix(r.warnings.len())
+                        )
                     };
                     self.status = self.games.status.clone();
                     self.games_after_disk_change();
@@ -930,6 +946,9 @@ impl App {
                         Err(e) => self.games.status = format!("Cannot read undo log: {e}"),
                     }
                 }
+                if keep_dates_checkbox(ui, &mut self.s.keep_original_dates).changed() {
+                    self.save_settings();
+                }
                 ui.add_space(8.0);
                 ui.add(
                     egui::Label::new(
@@ -954,12 +973,17 @@ impl App {
                 ui.add_space(6.0);
                 let text = if let Some(rep) = &self.games.report {
                     format!(
-                        "Last run: {} files moved, {} errors. Scan again to check the result.",
+                        "Last run: {} files moved, {} errors.{} Scan again to check the result.",
                         rep.moved,
-                        rep.errors.len()
+                        rep.errors.len(),
+                        date_warning_suffix(rep.warnings.len())
                     )
                 } else if let Some(rep) = &self.games.undo_report {
-                    format!("Undo: {} files restored. Scan again to check the result.", rep.restored)
+                    format!(
+                        "Undo: {} files restored.{} Scan again to check the result.",
+                        rep.restored,
+                        date_warning_suffix(rep.warnings.len())
+                    )
                 } else {
                     "Choose the folder with your Steam screenshots and click Scan.\n\
                      Steam names look like 270880_20261121133319_1.png (app id, date and time, then a number).\n\

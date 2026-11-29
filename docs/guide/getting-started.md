@@ -46,7 +46,7 @@ Three tabs sit under the header:
 2. Leave **File types** on *Images & videos* unless you want something else.
 3. Optionally add a rename rule (see [Rename rules](rules.md)). You can also skip rules and only sort into date folders.
 4. Leave **Sort into date folders** on for folders such as `March 2024`, or turn it off to only rename.
-5. Check the preview. Then click **Apply** and confirm. An undo log is written first; **Undo last run** puts everything back.
+5. Check the preview. Then click **Apply** and confirm. An undo log is written first; **Undo last run** puts everything back. **Keep original dates** (on by default) keeps each file’s Created, Modified and Accessed times; details are under [Options › File dates](options.md#file-dates).
 
 Nothing is overwritten or deleted. If a new name is already taken, Organimizer adds ` (1)`, ` (2)`, and so on.
 

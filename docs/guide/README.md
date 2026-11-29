@@ -19,7 +19,7 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 5. [Movies & TV](movies-and-tv.md): Rename only or Full sort, naming, folder fixes, Episode titles, subtitles, amber and red rows, Apply and Undo
 6. [Looking up titles on TMDB](lookup.md): the optional online lookup, and how to get a free API key
 7. [Game Screenshots](game-screenshots.md): Steam screenshot names, game-name cache, templates, numbering, folders, Apply and Undo
-8. [Options, safety and shortcuts](options.md): appearance, updates, file types, portable or installed, what is never overwritten, keyboard shortcuts
+8. [Options, safety and shortcuts](options.md): appearance, updates, Keep original dates, file types, portable or installed, what is never overwritten, keyboard shortcuts
 
 ## Opening this guide from the app
 

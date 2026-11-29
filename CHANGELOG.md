@@ -40,6 +40,14 @@ Linux and under Wine only, not on a real Windows PC.
 - Counter continuation still works with a custom filename template: existing
   files that match the template set the next number for that game. Existing
   files are never overwritten.
+- **Keep original dates** (on by default, one setting for all tabs, saved in
+  Organimizer.ini) restores each file’s Created, Modified and Accessed times
+  after a move or rename, and again on Undo. Same-volume renames usually keep
+  them already; a copy-across-drives fallback writes the times back
+  explicitly. A restore failure is noted in the results and does not fail
+  the move. Folders the app creates are not stamped. The user guide covers
+  NTFS vs exFAT / FAT precision.
+
 
 ## 3.1.0 – Game Screenshots tab (branch `v3-organimizer`, not released yet)
 - A third tab, **Game Screenshots**, sits beside Organize and Movies & TV. It

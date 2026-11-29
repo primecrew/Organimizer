@@ -194,7 +194,7 @@ A reserved folder name:
 
 ## Preview, Apply and Undo
 
-Click **Scan**. Check the table. Green rows start ticked; amber rows start unticked until you give them a name or tick them yourself. Nothing changes on disk until you click **Apply** and confirm. An undo log is written first; **Undo last run** puts the files back. Existing files are never overwritten or deleted.
+Click **Scan**. Check the table. Green rows start ticked; amber rows start unticked until you give them a name or tick them yourself. Nothing changes on disk until you click **Apply** and confirm. An undo log is written first; **Undo last run** puts the files back. Existing files are never overwritten or deleted. **Keep original dates** (on by default, also in Tools › Options) restores each file’s Created, Modified and Accessed times after a rename or move, and again on Undo; see [File dates](options.md#file-dates).
 
 If every screenshot is already at the name and place this tab would choose, Apply reads **Already organized, nothing to change**.
 

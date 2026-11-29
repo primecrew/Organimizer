@@ -33,6 +33,7 @@ pub mod date_source;
 pub mod desktop;
 pub mod duration;
 pub mod favorites;
+pub mod file_times;
 pub mod filename_date;
 pub mod filetypes;
 pub mod game_template;

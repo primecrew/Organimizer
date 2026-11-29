@@ -214,6 +214,7 @@ struct OptionsDraft {
     tmdb_id_tag: bool,
     show_key: bool,
     check_for_updates: bool,
+    keep_original_dates: bool,
 }
 
 /// Small modal dialogs of the menu bar.
@@ -752,18 +753,24 @@ impl App {
         self.save_settings();
         self.status = "Renaming / moving files…".into();
         self.progress = 0.0;
+        let keep_dates = self.s.keep_original_dates;
         self.worker = Some(spawn(ctx, JobKind::Apply, move |tx, cancel, ctx| {
             let mut t = Ticker::new();
-            let rep = ops::execute(&plan, &cancel, &mut |i, n, p| {
-                if t.due() {
-                    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let _ = tx.send(Msg::Progress {
-                        text: format!("Processing {i} / {n}  {name}"),
-                        frac: if n == 0 { 1.0 } else { i as f32 / n as f32 },
-                    });
-                    ctx.request_repaint();
-                }
-            });
+            let rep = ops::execute_with(
+                &plan,
+                &cancel,
+                &mut |i, n, p| {
+                    if t.due() {
+                        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        let _ = tx.send(Msg::Progress {
+                            text: format!("Processing {i} / {n}  {name}"),
+                            frac: if n == 0 { 1.0 } else { i as f32 / n as f32 },
+                        });
+                        ctx.request_repaint();
+                    }
+                },
+                keep_dates,
+            );
             let _ = tx.send(Msg::Applied(rep));
         }));
     }
@@ -774,17 +781,22 @@ impl App {
         }
         self.status = "Undoing last run…".into();
         self.progress = 0.0;
+        let keep_dates = self.s.keep_original_dates;
         self.worker = Some(spawn(ctx, JobKind::Undo, move |tx, _cancel, ctx| {
             let mut t = Ticker::new();
-            let rep = ops::undo(&log, &mut |i, n| {
-                if t.due() {
-                    let _ = tx.send(Msg::Progress {
-                        text: format!("Restoring {i} / {n}"),
-                        frac: if n == 0 { 1.0 } else { i as f32 / n as f32 },
-                    });
-                    ctx.request_repaint();
-                }
-            });
+            let rep = ops::undo_with(
+                &log,
+                &mut |i, n| {
+                    if t.due() {
+                        let _ = tx.send(Msg::Progress {
+                            text: format!("Restoring {i} / {n}"),
+                            frac: if n == 0 { 1.0 } else { i as f32 / n as f32 },
+                        });
+                        ctx.request_repaint();
+                    }
+                },
+                keep_dates,
+            );
             let _ = tx.send(Msg::Undone(rep));
         }));
     }
@@ -859,10 +871,11 @@ impl App {
                 }
                 Msg::Applied(rep) => {
                     self.status = format!(
-                        "Done: {} files renamed/moved, {} errors{}. {}",
+                        "Done: {} files renamed/moved, {} errors{}.{} {}",
                         rep.moved,
                         rep.errors.len(),
                         if rep.cancelled { " (canceled)" } else { "" },
+                        date_warning_suffix(rep.warnings.len()),
                         rep.undo_log.as_ref().map(|p| format!("Undo log: {}", p.display())).unwrap_or_default()
                     );
                     self.run_report = Some(rep);
@@ -872,10 +885,11 @@ impl App {
                 }
                 Msg::Undone(rep) => {
                     self.status = format!(
-                        "Undo: {} files restored to their original names and folders, {} empty folders removed, {} problems.",
+                        "Undo: {} files restored to their original names and folders, {} empty folders removed, {} problems.{}",
                         rep.restored,
                         rep.dirs_removed,
-                        rep.errors.len()
+                        rep.errors.len(),
+                        date_warning_suffix(rep.warnings.len())
                     );
                     self.undo_report = Some(rep);
                     self.after_disk_change();
@@ -1731,6 +1745,7 @@ impl App {
             tmdb_id_tag: self.s.plex.tmdb_id_tag,
             show_key: false,
             check_for_updates: self.s.check_for_updates,
+            keep_original_dates: self.s.keep_original_dates,
         });
     }
 
@@ -2275,6 +2290,9 @@ impl App {
                     && let Some(p) = log
                 {
                     self.request_undo(p);
+                }
+                if keep_dates_checkbox(ui, &mut self.s.keep_original_dates).changed() {
+                    self.save_settings();
                 }
                 if kind == Some(JobKind::Preview) {
                     if ui.button("⏹ Stop preview").clicked()
@@ -3292,6 +3310,9 @@ impl App {
                     if r.copied_across_devices > 0 {
                         chip(ui, "Copied across drives", r.copied_across_devices, amber());
                     }
+                    if !r.warnings.is_empty() {
+                        chip(ui, "Date notes", r.warnings.len(), amber());
+                    }
                 });
                 if r.cancelled {
                     ui.label(
@@ -3303,6 +3324,7 @@ impl App {
                     ui.label(format!("Undo log: {}", p.display()));
                 }
                 error_list(ui, &r.errors);
+                note_list(ui, &r.warnings);
                 ui.add_space(10.0);
             }
             if let Some(r) = &self.undo_report {
@@ -3312,11 +3334,15 @@ impl App {
                     chip(ui, "Restored", r.restored, green());
                     chip(ui, "Empty folders removed", r.dirs_removed, grey());
                     chip(ui, "Problems", r.errors.len(), red());
+                    if !r.warnings.is_empty() {
+                        chip(ui, "Date notes", r.warnings.len(), amber());
+                    }
                 });
                 if !r.errors.is_empty() {
                     ui.label("Entries that could not be undone were kept in the log; fix them and click Undo again.");
                 }
                 error_list(ui, &r.errors);
+                note_list(ui, &r.warnings);
                 ui.add_space(10.0);
             }
             if any {
@@ -3600,6 +3626,7 @@ impl App {
             tmdb_id_tag: self.s.plex.tmdb_id_tag,
             show_key: draft.show_key,
             check_for_updates: self.s.check_for_updates,
+            keep_original_dates: self.s.keep_original_dates,
         };
         let mut open_lookup_guide = false;
         let mut open_url: Option<&'static str> = None;
@@ -3657,6 +3684,18 @@ impl App {
                         RichText::new("Uses https://github.com/primecrew/Organimizer/releases (no account needed).")
                             .weak()
                             .small(),
+                    );
+                });
+                ui.add_space(6.0);
+
+                options_group(ui, "File dates", |ui| {
+                    keep_dates_checkbox(ui, &mut draft.keep_original_dates);
+                    ui.label(
+                        RichText::new(
+                            "On by default, and the same setting for Organize, Movies & TV and Game Screenshots.                              Also on each tab’s Apply bar.",
+                        )
+                        .weak()
+                        .small(),
                     );
                 });
                 ui.add_space(6.0);
@@ -3841,6 +3880,7 @@ impl App {
             };
             self.s.extensions = draft.extensions.trim().to_string();
             self.s.check_for_updates = draft.check_for_updates;
+            self.s.keep_original_dates = draft.keep_original_dates;
             self.order_ui = draft.order_ui;
             self.sync_order();
             self.save_settings();
@@ -4395,5 +4435,36 @@ fn error_list(ui: &mut egui::Ui, errors: &[(PathBuf, String)]) {
     });
     if errors.len() > 2000 {
         ui.label(format!("… and {} more", errors.len() - 2000));
+    }
+}
+
+const KEEP_DATES_HOVER: &str = "After a move or rename, restore each file’s Created, Modified and Accessed times so they stay as they were. Same-volume renames usually keep them already; this mainly matters when a file is copied across drives. Applies to Organize, Movies & TV and Game Screenshots. Folders Organimizer creates are not stamped. Off: dates are left as the file system sets them.";
+
+fn keep_dates_checkbox(ui: &mut egui::Ui, value: &mut bool) -> egui::Response {
+    ui.checkbox(value, "Keep original dates").on_hover_text(KEEP_DATES_HOVER)
+}
+
+fn date_warning_suffix(n: usize) -> String {
+    match n {
+        0 => String::new(),
+        1 => " 1 file kept its new dates (could not restore the originals).".into(),
+        n => format!(" {n} files kept their new dates (could not restore the originals)."),
+    }
+}
+
+fn note_list(ui: &mut egui::Ui, notes: &[(PathBuf, String)]) {
+    if notes.is_empty() {
+        return;
+    }
+    ui.label(RichText::new("These files were moved, but their original dates could not be restored:").color(amber()));
+    egui::Grid::new(ui.next_auto_id()).striped(true).num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+        for (p, e) in notes.iter().take(2000) {
+            ui.label(RichText::new(p.display().to_string()).monospace());
+            ui.label(RichText::new(e).color(amber()));
+            ui.end_row();
+        }
+    });
+    if notes.len() > 2000 {
+        ui.label(format!("… and {} more", notes.len() - 2000));
     }
 }

@@ -6,7 +6,7 @@
 
 **Tools › Options…** (or an **Options…** button on the Organize tab) opens the Options window. Appearance applies at once. Everything else needs **Save**. **Close** or Esc discards unsaved changes. Save is disabled while Apply or Undo is running.
 
-![The Options window, with Appearance at the top (theme and text size), then Updates, file types, TMDB lookup and date-detection priority, and Save / Close at the bottom.](images/options.png)
+![The Options window, with Appearance at the top (theme and text size), then Updates, File dates, file types, TMDB lookup and date-detection priority, and Save / Close at the bottom.](images/options.png)
 
 ### Appearance
 
@@ -25,7 +25,16 @@ An update is offered only when the latest GitHub release is a newer stable Organ
 - **Installed with setup:** the verified setup runs silently in the same folder, waits for Organimizer to close, then relaunches it. Your settings and files stay as they are.
 - **Portable zip:** the verified zip replaces `Organimizer.exe` and the shipped docs and licenses beside it. `Organimizer.ini` and other files you added are left in place.
 
-### File types
+### File dates
+
+**Keep original dates** (on by default) is a single setting for Organize, Movies & TV and Game Screenshots. You can change it here and Save, or with the checkbox on each tab’s Apply bar (that change is saved at once).
+
+When it is on, Organimizer reads each file’s **Created**, **Modified** and **Accessed** times *before* a move or rename and writes them back afterwards, including when you use **Undo last run**. A same-volume rename usually keeps those times already; the restore mainly matters when a file is copied across drives (or when a move has to fall back to copy-then-delete). If the times cannot be restored, the file is still moved or renamed, and a note is listed in the results. Folders Organimizer creates are not stamped.
+
+Off: dates are left as the file system sets them (the previous behaviour).
+
+**NTFS, exFAT and FAT.** On NTFS, Windows stores a true Created, Modified and Accessed time (last-access updates may be delayed or turned off). exFAT also stores all three, but with coarser precision. FAT / FAT32 store creation to about 10 ms, modification to a 2-second step, and accessed as a *date only*. A cross-drive move from NTFS to a FAT volume can therefore lose sub-second (or, for Accessed, time-of-day) precision even when this option is on.
+
 
 The editable extension list for images, videos and the other groups, comma-separated, case-insensitive. **Reset to defaults** restores the built-in list. Protected types you type by mistake are ignored, listed in amber, and never touched.
 
@@ -56,6 +65,7 @@ The Auto priority order, used when Date source is **Auto** and by the **Insert d
 - Only the file types you choose are touched, and protected files never.
 - Nothing is overwritten or deleted. Name clashes get ` (1)`, ` (2)`, …
 - The preview always comes first, and every Apply can be undone.
+- **Keep original dates** (on by default) restores each file’s Created, Modified and Accessed times after a move, rename or Undo. See [File dates](#file-dates).
 - The folder you chose as a Movies & TV source is never renamed (it holds the undo log). Empty folders are left in place.
 
 ## Troubleshooting

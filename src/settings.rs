@@ -179,6 +179,9 @@ impl Theme {
 pub struct Settings {
     pub last_folder: String,
     pub include_subfolders: bool,
+    /// After a move or rename, restore Created, Modified and Accessed times
+    /// (3.1.1; on by default). Applies to every tab.
+    pub keep_original_dates: bool,
     pub extensions: String,
     pub date: DateConfig,
     pub folder_template: String,
@@ -226,6 +229,7 @@ impl Default for Settings {
             // Off since 2.0.4 (was on): only the chosen folder is scanned
             // unless the user ticks "Include subfolders".
             include_subfolders: false,
+            keep_original_dates: true,
             extensions: DEFAULT_EXTENSIONS.to_string(),
             date: DateConfig::default(),
             folder_template: DEFAULT_TEMPLATE.to_string(),
@@ -527,6 +531,9 @@ impl Settings {
         }
         if let Some(v) = get("general", "custom_extensions") {
             s.custom_extensions = v.to_string();
+        }
+        if let Some(v) = get("general", "keep_original_dates").and_then(parse_bool) {
+            s.keep_original_dates = v;
         }
         if get("blacklist", "custom").and_then(parse_bool) == Some(true) {
             let mut entries: Vec<(u32, String)> = d
@@ -836,6 +843,11 @@ last_folder = {last_folder}
 ; true saved by an older version is kept - set false or delete the line).
 include_subfolders = {include_subfolders}
 
+; After a move or rename, restore each file's Created, Modified and Accessed
+; times so they stay as they were. Same-volume renames usually keep them;
+; this mainly matters when a file is copied across drives. Default: true
+keep_original_dates = {keep_original_dates}
+
 ; File extensions to process (case-insensitive), separated by commas.
 ; Only image, camera RAW and video types are ever accepted; anything else
 ; (txt, pdf, xmp, json, ...) is ignored and never touched.
@@ -1128,6 +1140,7 @@ folder_template = {games_folder_template}
 {presets}"#,
             last_folder = one(&self.last_folder),
             include_subfolders = self.include_subfolders,
+            keep_original_dates = self.keep_original_dates,
             default_exts = DEFAULT_EXTENSIONS,
             extensions = one(&self.extensions),
             source = self.date.mode.key(),
@@ -2078,6 +2091,7 @@ mod tests {
         assert!(!s.blacklist_custom && !s.blacklist.entries.is_empty());
         assert!(!s.plex.tmdb_enabled && s.plex.tmdb_key.is_empty() && s.plex.in_place);
         assert!(s.plex.episode_titles, "episode titles are on by default");
+        assert!(s.keep_original_dates, "keep original dates is on by default");
         assert!(s.games.game_folder && s.games.date_prefix && s.games.in_place && !s.games.rename_only);
         assert!(!s.games.year_folder && !s.games.month_folder && s.games.include_subfolders);
         assert_eq!(s.games.filename_template, DEFAULT_FILENAME_TEMPLATE);
@@ -2138,6 +2152,19 @@ mod tests {
         e.blacklist = Blacklist { entries: vec![] };
         e.blacklist_custom = true;
         assert_eq!(Settings::from_ini(&e.to_ini()).blacklist.entries.len(), 0);
+    }
+
+    #[test]
+    fn keep_original_dates_ini_default_and_override() {
+        assert!(Settings::default().keep_original_dates);
+        assert!(Settings::from_ini("[General]\nlast_folder = D:\\Pictures\n").keep_original_dates);
+        assert!(!Settings::from_ini("[General]\nkeep_original_dates = false\n").keep_original_dates);
+        let mut s = Settings::default();
+        s.keep_original_dates = false;
+        assert!(!Settings::from_ini(&s.to_ini()).keep_original_dates);
+        s.keep_original_dates = true;
+        assert!(Settings::from_ini(&s.to_ini()).keep_original_dates);
+        assert!(s.to_ini().contains("keep_original_dates = true"));
     }
 
     #[test]
