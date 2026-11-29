@@ -1,4 +1,4 @@
-# Organimizer 3.0.7
+# Organimizer 3.0.9
 
 By PrimeCrew Software. Formerly **PhotoSorter** (2.x; the last PhotoSorter
 release is [v2.0.5](https://github.com/primecrew/Organimizer/releases/tag/v2.0.5)).
@@ -20,8 +20,7 @@ Everything is shown in a preview first, nothing is ever overwritten or
 deleted, and the last run can be undone.
 
 > **Branch note:** Organimizer 3.0 lives on the `v3-organimizer` branch and
-> is still being tested; it is not merged to `master` and has no GitHub
-> release yet (the latest release is PhotoSorter v2.0.5).
+> is not merged to `master` (`master` remains PhotoSorter v2.0.5).
 >
 > **User guide:** [docs/v3/USER-GUIDE.md](docs/v3/USER-GUIDE.md)
 
@@ -66,22 +65,29 @@ deleted, and the last run can be undone.
   **collision safety** (never overwrites; ` (1)` suffixes; Windows name
   rules checked), **presets**, Dark / Light / Follow system theme and
   window memory.
+- **In-place updates** (3.0.9): Help › Check for updates… (and, unless you
+  turn it off in Options, an automatic check at most once a day) looks at
+  the latest GitHub release. A newer stable Organimizer is offered with its
+  notes; nothing is installed until you click **Update now**. The official
+  setup or zip is SHA-256-checked against the release SHA256SUMS, then
+  applied in the same folder. Organimizer.ini and user files are kept.
+  Older releases such as PhotoSorter v2.0.5 are never treated as an update.
 - **Settings** in a commented `Organimizer.ini`: beside the exe for the
   portable zip, `%APPDATA%\PrimeCrew Software\Organimizer` when installed
   (no registry). PhotoSorter's `PhotoSorter.ini` is imported on first start
   and never modified.
 
-**Download:** `Organimizer-v3.0.7-win64.zip` (portable) or
-`Organimizer-v3.0.7-setup.exe` (installer: Start Menu › PrimeCrew Software ›
+**Download:** `Organimizer-v3.0.9-win64.zip` (portable) or
+`Organimizer-v3.0.9-setup.exe` (installer: Start Menu › PrimeCrew Software ›
 Organimizer, Add/Remove Programs "Organimizer"; it upgrades an installed
 PhotoSorter 2.x or Organimizer 3.0.0/3.0.1 and removes leftover program
 files, the old "PrimeCrew Organimizer" shortcut and a duplicate Add/Remove
 entry). Both contain README.txt, the offline user guide in `docs\`, LICENSE, COPYRIGHT and
 THIRD-PARTY-NOTICES.txt.
 
-End-user docs: `dist/v3.0.8/README.txt` (shipped as `README.txt`) and the packaged
+End-user docs: `dist/v3.0.9/README.txt` (shipped as `README.txt`) and the packaged
 HTML guide built from `docs/guide/` (shipped as `docs\index.html` next to the exe),
-together with `LICENSE`, `COPYRIGHT` and `dist/v3.0.8/THIRD-PARTY-NOTICES.txt`; older versions under `dist/v2.*`,
+together with `LICENSE`, `COPYRIGHT` and `dist/v3.0.9/THIRD-PARTY-NOTICES.txt`; older versions under `dist/v2.*`,
 v1 docs: `dist/README.txt`. Version history: [CHANGELOG.md](CHANGELOG.md).
 User guide: [docs/v3/USER-GUIDE.md](docs/v3/USER-GUIDE.md).
 Test notes: `docs/v2/TEST-SUMMARY.md`, `docs/v3/TEST-SUMMARY.md`;
@@ -233,7 +239,7 @@ THIRD-PARTY-NOTICES.txt from `cargo metadata`.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7.
+See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9.
 
 ## License
 

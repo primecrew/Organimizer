@@ -48,6 +48,7 @@ use organimizer::rename::{
 use organimizer::scan;
 use organimizer::settings::{self, Loaded, PresetScope, Settings, Theme};
 use organimizer::template::{self as tpl, FolderBuilder, MonthStyle, PartOrder, Separator, YearStyle};
+use organimizer::update::{self, CheckOutcome, InstallKind, Release};
 use organimizer::window_state::{self, WindowLayout};
 use organimizer::{about, desktop, session};
 
@@ -210,17 +211,28 @@ struct OptionsDraft {
     tmdb_language: String,
     tmdb_id_tag: bool,
     show_key: bool,
+    check_for_updates: bool,
 }
 
 /// Small modal dialogs of the menu bar.
 enum Dialog {
     NewProject(Vec<String>),
-    SavePreset { name: String },
+    SavePreset {
+        name: String,
+    },
     DeletePreset(String),
     HelpMissing(PathBuf),
     ClearRules(usize),
     About,
-    Message { title: String, text: String },
+    Message {
+        title: String,
+        text: String,
+    },
+    /// A newer Organimizer is available; Update now is offered when assets are complete.
+    UpdateAvailable {
+        release: Release,
+        kind: InstallKind,
+    },
 }
 
 enum RuleAction {
@@ -321,6 +333,18 @@ pub struct App {
     favorites_editor: Option<v3::FavoritesDraft>,
     /// TMDB logo for About (approved TMDB artwork, assets/tmdb).
     tmdb_tex: egui::TextureHandle,
+    /// Background update check / download (separate from Organize Apply).
+    update_rx: Option<Receiver<UpdateMsg>>,
+    update_cancel: Option<Arc<AtomicBool>>,
+    /// True when the in-flight check was started from Help › Check for updates…
+    update_manual: bool,
+    update_progress: Option<(String, f32)>,
+}
+
+enum UpdateMsg {
+    Check(Result<CheckOutcome, String>),
+    Apply(Result<update::ApplyResult, String>),
+    Progress(String, f32),
 }
 
 impl App {
@@ -400,8 +424,16 @@ impl App {
             favorites_editor: None,
             tmdb_tex: cc.egui_ctx.load_texture("tmdb-logo", tmdb_image(), egui::TextureOptions::LINEAR),
             s,
+            update_rx: None,
+            update_cancel: None,
+            update_manual: false,
+            update_progress: None,
         };
+        if let Some(dir) = settings::exe_dir() {
+            let _ = update::cleanup_previous_exe(&dir);
+        }
         app.saved_snapshot = app.layout_snapshot();
+        app.maybe_auto_update_check(&cc.egui_ctx);
         app
     }
 
@@ -1555,10 +1587,11 @@ impl eframe::App for App {
         self.poll_worker();
         self.plex_poll();
         self.lookup_poll(&ctx);
+        self.poll_update(&ctx);
         if self.mode == Mode::Organize {
             self.drive_live_preview(&ctx);
         }
-        if self.busy() || self.plex.busy() {
+        if self.busy() || self.plex.busy() || self.update_rx.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
 
@@ -1615,6 +1648,7 @@ impl eframe::App for App {
         self.options_window(&ctx);
         self.manage_presets_window(&ctx);
         self.dialogs(&ctx);
+        self.update_progress_window(&ctx);
         self.autosave_layout(&ctx);
     }
 
@@ -1679,6 +1713,7 @@ impl App {
             tmdb_language: self.s.plex.tmdb_language.clone(),
             tmdb_id_tag: self.s.plex.tmdb_id_tag,
             show_key: false,
+            check_for_updates: self.s.check_for_updates,
         });
     }
 
@@ -1849,6 +1884,14 @@ impl App {
                     {
                         ui.close();
                         self.open_guide_page("movies-and-tv");
+                    }
+                    if ui
+                        .button("Check for updates…")
+                        .on_hover_text("Ask GitHub whether a newer Organimizer is available. Nothing is installed until you choose Update now.")
+                        .clicked()
+                    {
+                        ui.close();
+                        self.start_update_check(ui.ctx(), true);
                     }
                     if ui.button("About Organimizer…").on_hover_text("Version, publisher and build notes").clicked() {
                         ui.close();
@@ -3298,6 +3341,162 @@ impl App {
 }
 
 impl App {
+    fn maybe_auto_update_check(&mut self, ctx: &egui::Context) {
+        if !update::should_auto_check(self.s.check_for_updates, &self.s.last_update_check, &update::today_local()) {
+            return;
+        }
+        self.start_update_check(ctx, false);
+    }
+
+    fn start_update_check(&mut self, ctx: &egui::Context, manual: bool) {
+        if self.update_rx.is_some() {
+            if manual {
+                self.status = "An update check is already running…".into();
+            }
+            return;
+        }
+        self.update_manual = manual;
+        if manual {
+            self.status = "Checking for updates…".into();
+            self.update_progress = Some(("Checking for updates…".into(), 0.0));
+        }
+        let (tx, rx) = mpsc::channel();
+        let _cancel = Arc::new(AtomicBool::new(false));
+        self.update_rx = Some(rx);
+        self.update_cancel = Some(_cancel);
+        let ctx2 = ctx.clone();
+        std::thread::spawn(move || {
+            let result = update::check_for_update();
+            let _ = tx.send(UpdateMsg::Check(result));
+            ctx2.request_repaint();
+        });
+    }
+
+    fn start_apply_update(&mut self, ctx: &egui::Context, release: Release, kind: InstallKind) {
+        if self.update_rx.is_some() {
+            return;
+        }
+        let Some(exe_dir) = settings::exe_dir() else {
+            self.dialog = Some(Dialog::Message {
+                title: "Cannot update".into(),
+                text: "The folder of this Organimizer.exe could not be determined.".into(),
+            });
+            return;
+        };
+        self.update_manual = true;
+        self.update_progress = Some(("Downloading the update…".into(), 0.1));
+        let (tx, rx) = mpsc::channel();
+        self.update_rx = Some(rx);
+        self.update_cancel = Some(Arc::new(AtomicBool::new(false)));
+        let ctx2 = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(UpdateMsg::Progress("Downloading and verifying…".into(), 0.3));
+            let result = update::apply_verified_update(&release, kind, &exe_dir);
+            let _ = tx.send(UpdateMsg::Apply(result));
+            ctx2.request_repaint();
+        });
+    }
+
+    fn poll_update(&mut self, ctx: &egui::Context) {
+        let Some(rx) = self.update_rx.as_ref() else { return };
+        let msgs: Vec<UpdateMsg> = rx.try_iter().collect();
+        if msgs.is_empty() {
+            return;
+        }
+        let mut finished = false;
+        let mut close_app = false;
+        for m in msgs {
+            match m {
+                UpdateMsg::Progress(text, frac) => {
+                    self.update_progress = Some((text, frac));
+                }
+                UpdateMsg::Check(result) => {
+                    finished = true;
+                    self.update_progress = None;
+                    if !self.update_manual {
+                        self.s.last_update_check = update::today_local();
+                        self.save_settings();
+                    }
+                    match result {
+                        Ok(CheckOutcome::UpToDate { current, latest }) => {
+                            if self.update_manual {
+                                let extra = match latest {
+                                    Some(v) if v != current => format!(" The latest published release is v{v}."),
+                                    Some(_) => String::new(),
+                                    None => String::new(),
+                                };
+                                self.dialog = Some(Dialog::Message {
+                                    title: "You're up to date".into(),
+                                    text: format!(
+                                        "This is Organimizer {current}. No newer version is available.{extra}"
+                                    ),
+                                });
+                            }
+                        }
+                        Ok(CheckOutcome::Available(rel)) => {
+                            let kind =
+                                settings::exe_dir().map(|d| update::install_kind(&d)).unwrap_or(InstallKind::Portable);
+                            self.dialog = Some(Dialog::UpdateAvailable { release: rel, kind });
+                        }
+                        Err(e) => {
+                            if self.update_manual {
+                                self.dialog =
+                                    Some(Dialog::Message { title: "Could not check for updates".into(), text: e });
+                            }
+                        }
+                    }
+                }
+                UpdateMsg::Apply(result) => {
+                    finished = true;
+                    self.update_progress = None;
+                    match result {
+                        Ok(update::ApplyResult::StartedSetup) => {
+                            self.status =
+                                "The installer is starting. Organimizer will close so the files can be replaced."
+                                    .into();
+                            close_app = true;
+                        }
+                        Ok(update::ApplyResult::ReplacedPortable { .. }) => {
+                            self.status = "Updated. Restarting…".into();
+                            close_app = true;
+                        }
+                        Err(e) => {
+                            self.dialog = Some(Dialog::Message { title: "Update failed".into(), text: e });
+                        }
+                    }
+                }
+            }
+        }
+        if finished {
+            self.update_rx = None;
+            self.update_cancel = None;
+            self.update_manual = false;
+        }
+        if close_app {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    fn update_progress_window(&mut self, ctx: &egui::Context) {
+        let Some((text, frac)) = self.update_progress.clone() else { return };
+        let fs = self.s.font_size;
+        egui::Modal::new(egui::Id::unique("organimizer-update-progress")).show(ctx, |ui| {
+            ui.set_width(fs * 28.0);
+            ui.heading("Updating Organimizer");
+            ui.add_space(6.0);
+            ui.label(text);
+            ui.add(egui::ProgressBar::new(frac.clamp(0.0, 1.0)).desired_width(fs * 26.0));
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(
+                    "The file is checked against the SHA-256 published with the release before anything is installed.",
+                )
+                .weak()
+                .small(),
+            );
+        });
+    }
+
     /// Tools > Options: grouped sections, Save (apply + write Organimizer.ini)
     /// or Close (discard). Modal, so the main window cannot change underneath.
     fn options_window(&mut self, ctx: &egui::Context) {
@@ -3312,6 +3511,7 @@ impl App {
             tmdb_language: self.s.plex.tmdb_language.clone(),
             tmdb_id_tag: self.s.plex.tmdb_id_tag,
             show_key: draft.show_key,
+            check_for_updates: self.s.check_for_updates,
         };
         let mut open_lookup_guide = false;
         let mut open_url: Option<&'static str> = None;
@@ -3357,6 +3557,19 @@ impl App {
                             RichText::new("Appearance applies at once and is saved automatically.").weak().small(),
                         );
                     });
+                });
+                ui.add_space(6.0);
+
+                options_group(ui, "Updates", |ui| {
+                    ui.checkbox(&mut draft.check_for_updates, "Automatically check for updates")
+                        .on_hover_text(
+                            "When on, Organimizer asks GitHub for a newer version at most once a day                              at startup, in the background. You can also use Help › Check for updates…                              at any time. Nothing is downloaded or installed until you click Update now.",
+                        );
+                    ui.label(
+                        RichText::new("Uses https://github.com/primecrew/Organimizer/releases (no account needed).")
+                            .weak()
+                            .small(),
+                    );
                 });
                 ui.add_space(6.0);
 
@@ -3539,6 +3752,7 @@ impl App {
                 draft.tmdb_language.trim().to_string()
             };
             self.s.extensions = draft.extensions.trim().to_string();
+            self.s.check_for_updates = draft.check_for_updates;
             self.order_ui = draft.order_ui;
             self.sync_order();
             self.save_settings();
@@ -3926,6 +4140,67 @@ impl App {
                     ui.add_space(8.0);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.button("Close").clicked() {
+                            keep = false;
+                        }
+                    });
+                }
+                Dialog::UpdateAvailable { release, kind } => {
+                    ui.set_width(fs * 36.0);
+                    ui.heading(format!("Organimizer {} is available", release.version));
+                    ui.add_space(4.0);
+                    ui.label(format!(
+                        "You have {}. The latest release is {} ({}).",
+                        organimizer::about::VERSION,
+                        release.tag,
+                        if release.name.is_empty() { release.tag.as_str() } else { release.name.as_str() }
+                    ));
+                    let notes = release.notes_preview();
+                    if !notes.is_empty() {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("What's new").strong());
+                        egui::ScrollArea::vertical().max_height(fs * 16.0).auto_shrink([false, true]).show(ui, |ui| {
+                            ui.label(&notes);
+                        });
+                    }
+                    let can = match *kind {
+                        InstallKind::Installed => release.setup_url.is_some() && release.sums_url.is_some(),
+                        InstallKind::Portable => release.zip_url.is_some() && release.sums_url.is_some(),
+                    };
+                    if !can {
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(
+                                "This release does not include the expected setup, zip and SHA256SUMS assets, so Update now is not offered.",
+                            )
+                            .color(amber()),
+                        );
+                    } else {
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(match *kind {
+                                InstallKind::Installed => {
+                                    "Update now downloads the official setup, checks its SHA-256, then runs it silently in this folder."
+                                }
+                                InstallKind::Portable => {
+                                    "Update now downloads the official zip, checks its SHA-256, then replaces Organimizer.exe and the shipped docs beside it. Your Organimizer.ini is kept."
+                                }
+                            })
+                            .small(),
+                        );
+                    }
+                    ui.add_space(8.0);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let r = ui.add_enabled(
+                            can && self.update_rx.is_none(),
+                            egui::Button::new(RichText::new("Update now").strong().color(Color32::WHITE)).fill(green()),
+                        );
+                        if r.clicked() {
+                            let rel = release.clone();
+                            let k = *kind;
+                            keep = false;
+                            self.start_apply_update(ui.ctx(), rel, k);
+                        }
+                        if ui.button("Later").clicked() {
                             keep = false;
                         }
                     });

@@ -1,6 +1,6 @@
 [package]
 name = "organimizer"
-version = "3.0.8"
+version = "3.0.9"
 edition = "2024"
 description = "Organimizer: rename and sort files into date folders, and organize movies and TV shows for Plex, Jellyfin, and Emby"
 license = "GPL-3.0-or-later"
@@ -35,6 +35,8 @@ egui = { version = "0.37", default-features = false, features = ["monochrome_emo
 ureq = { version = "2.12", default-features = false, features = ["tls"], optional = true }
 # TMDB poster thumbnails in the lookup window (pure Rust)
 jpeg-decoder = { version = "0.3", default-features = false, optional = true }
+sha2 = { version = "0.10", default-features = false, features = ["std"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 # ShellExecuteW for Help > README.txt and "Open ... Folder" (no shell / cmd);

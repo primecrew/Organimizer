@@ -7,7 +7,7 @@ Organimizer is a Windows app from PrimeCrew Software (formerly PhotoSorter). It 
 
 You always check a preview first. Nothing changes on disk until you click **Apply** and confirm. **Undo last run** puts everything back.
 
-![The Organimizer main window on the Organize tab. The header shows the app icon, name and version 3.0.8. Step 1 has a folder path, Browse and Recent. Step 2 lists rename rules with Add rule and a preset box. Step 3 has Sort into date folders switched on. The preview table is empty below.](images/main-window.png)
+![The Organimizer main window on the Organize tab. The header shows the app icon, name and version 3.0.9. Step 1 has a folder path, Browse and Recent. Step 2 lists rename rules with Add rule and a preset box. Step 3 has Sort into date folders switched on. The preview table is empty below.](images/main-window.png)
 
 ## Contents
 
@@ -17,7 +17,7 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 4. [Presets](presets.md): save and load rule chains and folder options, and what “Loads” means
 5. [Movies & TV](movies-and-tv.md): Rename only or Full sort, naming, folder fixes, Episode titles, subtitles, amber and red rows, Apply and Undo
 6. [Looking up titles on TMDB](lookup.md): the optional online lookup, and how to get a free API key
-7. [Options, safety and shortcuts](options.md): appearance, file types, portable or installed, what is never overwritten, keyboard shortcuts
+7. [Options, safety and shortcuts](options.md): appearance, updates, file types, portable or installed, what is never overwritten, keyboard shortcuts
 
 ## Opening this guide from the app
 
@@ -25,7 +25,7 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 
 **Help › Movies & TV naming…** opens the [Movies & TV](movies-and-tv.md) chapter. The TMDB link in Options opens [Getting a TMDB API key](lookup.md#getting-a-tmdb-api-key).
 
-![The Help menu open, with User Guide (F1) at the top, then Movies & TV naming, and About Organimizer.](images/help-menu.png)
+![The Help menu open, with User Guide (F1) at the top, then Movies & TV naming, Check for updates, and About Organimizer.](images/help-menu.png)
 
 An [online copy of this user guide](https://github.com/primecrew/Organimizer/blob/v3-organimizer/docs/v3/USER-GUIDE.md) is also on GitHub, if you want to read it in a browser without the app.
 

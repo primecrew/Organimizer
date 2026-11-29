@@ -6,13 +6,24 @@
 
 **Tools › Options…** (or an **Options…** button on the Organize tab) opens the Options window. Appearance applies at once. Everything else needs **Save**. **Close** or Esc discards unsaved changes. Save is disabled while Apply or Undo is running.
 
-![The Options window, with Appearance at the top (theme and text size), then file types, TMDB lookup and date-detection priority, and Save / Close at the bottom.](images/options.png)
+![The Options window, with Appearance at the top (theme and text size), then Updates, file types, TMDB lookup and date-detection priority, and Save / Close at the bottom.](images/options.png)
 
 ### Appearance
 
 Theme: **Dark**, **Light**, or **Follow system** (the Windows app color setting), and the text size. The Light / Dark button in the top-right corner of the main window is a quick switch. **Reset window layout** restores the default window size and position, column widths and open or collapsed sections.
 
 The screenshots in this guide were taken in **Dark** theme.
+
+### Updates
+
+**Automatically check for updates** (on by default) asks GitHub for a newer Organimizer at most once a day when the program starts, in the background, without blocking. Turn it off here and Save if you prefer to check yourself. The setting is stored only in `Organimizer.ini`.
+
+**Help › Check for updates…** always works, even when automatic checks are off. It tells you that you are up to date, shows an error, or shows the new version and its release notes, with **Update now** or **Later**. Nothing is downloaded or installed until you click **Update now**.
+
+An update is offered only when the latest GitHub release is a newer stable Organimizer (for example `v3.0.9`), not a draft or prerelease, and not an older product such as PhotoSorter 2.0.5. The official `setup.exe` or portable zip is then downloaded and checked against the SHA-256 published in that release's SHA256SUMS file. A mismatch aborts; no files are changed.
+
+- **Installed with setup:** the verified setup runs silently in the same folder, waits for Organimizer to close, then relaunches it. Your settings and files stay as they are.
+- **Portable zip:** the verified zip replaces `Organimizer.exe` and the shipped docs and licenses beside it. `Organimizer.ini` and other files you added are left in place.
 
 ### File types
 
@@ -70,3 +81,5 @@ Copyright (C) 2026 PrimeCrew Software. Licensed under the GNU General Public Lic
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 **Help › About Organimizer…** shows the version, publisher and license in the app.
+
+**Help › Check for updates…** asks GitHub whether a newer Organimizer is available, as described under [Updates](#updates) above.

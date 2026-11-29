@@ -25,17 +25,17 @@
 //! 8. 3.0: [`filetypes`] (type groups + files that are never touched),
 //!    [`blacklist`] (system folders that cannot be chosen or scanned),
 //!    [`favorites`], [`plex`] (movie / TV recognition and the Plex layout)
-//!    and [`tmdb`] (optional online lookup).
+//!    [`tmdb`] (optional online lookup) and [`update`] (GitHub update check).
 
 pub mod about;
 pub mod blacklist;
 pub mod date_source;
 pub mod desktop;
 pub mod duration;
-pub mod lookup;
 pub mod favorites;
-pub mod filetypes;
 pub mod filename_date;
+pub mod filetypes;
+pub mod lookup;
 pub mod ops;
 pub mod plan;
 pub mod plex;
@@ -46,6 +46,7 @@ pub mod settings;
 pub mod subtitle_content;
 pub mod template;
 pub mod tmdb;
+pub mod update;
 pub mod window_state;
 
 /// Lowest year considered a plausible photo date.

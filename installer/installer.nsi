@@ -317,6 +317,7 @@ Function ExeIsInUse
 FunctionEnd
 
 Function CheckAppNotRunning
+  StrCpy $R9 0
   CheckAppNotRunning_Retry:
   Call ExeIsInUse
   Pop $0
@@ -324,8 +325,15 @@ Function CheckAppNotRunning
     Return
   ${EndIf}
   ${If} ${Silent}
-    SetErrorLevel 1618
-    Abort "${APP_NAME} (or ${LEGACY_NAME}) is running. Close it and run setup again."
+    ; In-place updater starts this setup then exits. Wait up to ~30s for the
+    ; running exe to unlock instead of aborting immediately.
+    IntOp $R9 $R9 + 1
+    ${If} $R9 > 30
+      SetErrorLevel 1618
+      Abort "${APP_NAME} (or ${LEGACY_NAME}) is running. Close it and run setup again."
+    ${EndIf}
+    Sleep 1000
+    Goto CheckAppNotRunning_Retry
   ${EndIf}
   MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${APP_NAME} (or ${LEGACY_NAME}) is running.$\r$\n$\r$\nPlease close it and click Retry to continue, or Cancel to stop setup." IDRETRY CheckAppNotRunning_Retry
   Abort
@@ -586,6 +594,13 @@ Function FinishPre
   ${EndIf}
 FunctionEnd
 
+Function .onInstSuccess
+  ; Silent setup has no finish page; relaunch so an in-place update comes back up.
+  ${If} ${Silent}
+    Exec "$INSTDIR\${APP_EXE}"
+  ${EndIf}
+FunctionEnd
+
 Function .onInit
   StrCpy $AllUsers 0
   StrCpy $WantDesktop 0
@@ -622,6 +637,14 @@ Function .onInit
   ${EndIf}
   ${If} $INSTDIR == ""
     Call DefaultDir
+  ${EndIf}
+  ; /D=path (in-place updater) skips DetectExistingInstall; still treat an
+  ; existing copy in that folder as an upgrade (do not reset shortcuts / data).
+  ${If} $Upgrade == 0
+    ${If} ${FileExists} "$INSTDIR\${APP_EXE}"
+    ${OrIf} ${FileExists} "$INSTDIR\Organimizer.installed"
+      StrCpy $Upgrade 1
+    ${EndIf}
   ${EndIf}
   Call SetModeTexts
   ${If} $Upgrade == 1

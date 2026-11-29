@@ -4,6 +4,33 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.0.9 – in-place updater and recaptured user-guide screenshots (branch `v3-organimizer`)
+- **Help › Check for updates…** asks GitHub for the latest Organimizer release
+  (`https://api.github.com/repos/primecrew/Organimizer/releases/latest`,
+  unauthenticated). A release is offered only when its tag is a stable
+  semver (`v3.0.9` style) newer than this build, it is not a draft or
+  prerelease, and it ships the official `Organimizer-vX.Y.Z-setup.exe`,
+  `-win64.zip` and `SHA256SUMS` assets. An older tag (for example
+  PhotoSorter `v2.0.5`) never triggers a downgrade.
+- **Automatically check for updates** is on by default (Tools › Options ›
+  Updates, saved in Organimizer.ini only). When on, the check runs in the
+  background at most once a day at startup and fails silently. Help ›
+  Check for updates… always reports the result (“You're up to date”, an
+  error, or what's new). Nothing is downloaded or installed until you
+  click **Update now**.
+- **Installed (setup):** the official setup.exe is downloaded to a temp
+  folder, its SHA-256 is checked against the release SHA256SUMS, then it
+  is run silently in the same folder (`/S /D=<current dir>`). The
+  installer waits for the running exe to close and relaunches Organimizer.
+  Organimizer.ini and user data are not touched.
+- **Portable zip:** the official zip is downloaded, verified the same way,
+  and only the shipped files (exe, docs, licenses) are extracted beside
+  the exe. The running exe is renamed to `Organimizer.exe.old` and cleaned
+  up on the next start. Organimizer.ini and other user files are kept.
+- A checksum mismatch aborts; no file is installed.
+- Packaged user-guide screenshots that still showed “for Plex” / “New name
+  (Plex)” were recaptured in Dark theme.
+
 ## 3.0.8 – packaged user guide, starting-folder awareness, extras left in place (branch `v3-organimizer`, not released yet)
 - **Help › User Guide** (F1) opens an offline HTML guide next to the program
   (`docs\index.html`), with dark-mode screenshots, the same way Encode FFS

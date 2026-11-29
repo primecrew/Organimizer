@@ -161,6 +161,11 @@ pub struct Settings {
     /// 3.0.6: last folders used on the Organize tab, most recent first
     /// (max 4). The source box itself starts blank on every launch.
     pub recent_folders: Vec<String>,
+    /// 3.0.9: automatically check GitHub for a newer Organimizer, at most
+    /// once a day at startup (Help › Check for updates… always works).
+    pub check_for_updates: bool,
+    /// Local date (`YYYY-MM-DD`) of the last automatic check (empty = never).
+    pub last_update_check: String,
 }
 
 impl Default for Settings {
@@ -189,6 +194,8 @@ impl Default for Settings {
             plex: PlexSettings::default(),
             mode: "organize".into(),
             recent_folders: Vec::new(),
+            check_for_updates: true,
+            last_update_check: String::new(),
         }
     }
 }
@@ -521,6 +528,12 @@ impl Settings {
         s.recent_folders = recent_from(d.get("general"));
         if let Some(v) = get("window", "mode").filter(|v| matches!(*v, "organize" | "plex")) {
             s.mode = v.to_string();
+        }
+        if let Some(v) = get("updates", "check_for_updates").and_then(parse_bool) {
+            s.check_for_updates = v;
+        }
+        if let Some(v) = get("updates", "last_check") {
+            s.last_update_check = v.trim().to_string();
         }
         s
     }
@@ -882,6 +895,20 @@ folder_advanced = {folder_advanced}
 mode = {mode}
 
 ; ---------------------------------------------------------------------------
+; [Updates] - checking GitHub for a newer Organimizer (3.0.9)
+; ---------------------------------------------------------------------------
+[Updates]
+; Automatically check for updates when the program starts (at most once a
+; day, in the background, without blocking). You can also use
+; Help > Check for updates… at any time. Nothing is installed until you
+; click Update now. Allowed: true / false. Default: true
+check_for_updates = {check_for_updates}
+; Date of the last automatic check (YYYY-MM-DD, local time). Empty = not
+; yet checked; the next start will check if check_for_updates is true.
+; Default: empty
+last_check = {last_update_check}
+
+; ---------------------------------------------------------------------------
 ; [Blacklist] - folders that can never be chosen and are skipped while
 ; scanning subfolders (Tools > Folder Blacklist). Case-insensitive, whole
 ; folder names: C:\Windows does not block C:\WindowsStuff. * = any one
@@ -1004,6 +1031,8 @@ mode = {plex_mode}
             plex_mode = if self.plex.rename_only { "rename_only" } else { "full_sort" },
             plex_recent = recent_ini(&self.plex.recent),
             recent_general = recent_ini(&self.recent_folders),
+            check_for_updates = self.check_for_updates,
+            last_update_check = one(&self.last_update_check),
         )
         .replace('\n', "\r\n") // Notepad-friendly line endings
     }
@@ -1364,9 +1393,29 @@ mod tests {
     }
 
     #[test]
+    fn update_check_setting_defaults_and_roundtrip() {
+        let s = Settings::default();
+        assert!(s.check_for_updates, "automatic checks are on by default");
+        assert!(s.last_update_check.is_empty());
+        let text = s.to_ini();
+        assert!(text.contains("check_for_updates = true"));
+        assert!(text.contains("[Updates]"));
+        let off = Settings::from_ini("[Updates]\ncheck_for_updates = false\nlast_check = 2026-11-29\n");
+        assert!(!off.check_for_updates);
+        assert_eq!(off.last_update_check, "2026-11-29");
+        let back = Settings::from_ini(&off.to_ini());
+        assert_eq!(back.check_for_updates, off.check_for_updates);
+        assert_eq!(back.last_update_check, off.last_update_check);
+        // missing section keeps the default (on)
+        assert!(Settings::from_ini("[General]\nlast_folder = D:\\\\Pictures\n").check_for_updates);
+        assert!(Settings::from_ini("[Updates]\ncheck_for_updates = maybe\n").check_for_updates);
+    }
+
+    #[test]
     fn defaults_roundtrip_and_every_key_commented() {
         let text = Settings::default().to_ini();
         assert_eq!(Settings::from_ini(&text), Settings::default());
+
         let lines: Vec<&str> = text.lines().collect();
         for (i, l) in lines.iter().enumerate() {
             let t = l.trim();
