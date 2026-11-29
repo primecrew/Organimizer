@@ -11,7 +11,7 @@ fn main() {
             .set("ProductName", "Organimizer")
             // FileDescription is what Task Manager shows, so keep it short
             .set("FileDescription", "Organimizer")
-            .set("Comments", "Rename and sort files into date folders, and organize movies and TV shows for Plex")
+            .set("Comments", "Rename and sort files into date folders, and organize movies and TV shows for Plex, Jellyfin, and Emby")
             .set("InternalName", "Organimizer")
             .set("OriginalFilename", "Organimizer.exe")
             .set("LegalCopyright", "Copyright (C) 2026 PrimeCrew Software. Licensed under GPL v3 or later.");

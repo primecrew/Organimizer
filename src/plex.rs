@@ -814,7 +814,9 @@ pub fn analyze(folders: &[String], file_name: &str) -> Analysis {
                 kind.folder()
             )
         };
-        return extra_analysis(kind, stem, &folder_title, folder_year, Confidence::High, why);
+        let mut a = extra_analysis(kind, stem, &folder_title, folder_year, Confidence::High, why);
+        a.because("left in place (an extras folder, not an episode, even if the name looks like SxxExx)");
+        return a;
     }
 
     // TV episode?
@@ -1963,14 +1965,7 @@ fn flag_ambiguous_subtitles(rows: &mut [Row], root: &Path, mode: PlexMode) {
         if r.subtitle_of.is_some() {
             continue;
         }
-        let name = r.source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let (_, ext) = split_name(&name);
-        let current_dir = dir_of(&r.source);
-        let (lib_root, rel) = if rename_only {
-            (current_dir.clone(), rename_only_name(&r.analysis, ext, &current_dir).map(PathBuf::from))
-        } else {
-            (root.to_path_buf(), relative_path(&r.analysis, ext))
-        };
+        let (lib_root, rel) = video_lib_and_rel(&r.analysis, &r.source, root, &Destination::default(), mode);
         if let Some(rel) = rel {
             video_final.insert(i, (lib_root.clone(), lib_root.join(rel)));
         }
@@ -2108,8 +2103,9 @@ fn inline_suffix(k: ExtraKind) -> &'static str {
 }
 
 /// Rename only: the new file name for a video in `dir` (its own folder).
-/// Extras inside a matching extras folder get the plain name; extras
-/// anywhere else keep Plex's inline suffix (`Name-trailer.mkv`).
+/// Extras already inside a recognized extras folder keep their current
+/// file name (left in place). Extras anywhere else keep the media-server
+/// inline suffix (`Name-trailer.mkv`).
 pub fn rename_only_name(a: &Analysis, ext: &str, dir: &Path) -> Option<String> {
     let rel = relative_path(a, ext)?;
     if a.kind == Kind::Extra {
@@ -2137,10 +2133,10 @@ pub struct FolderFix {
     pub problem: Option<String>,
 }
 
-/// Folder-name fixes for Rename only, deepest folder first (that is the
-/// order they are applied in, after all file renames). Only folders
-/// strictly inside `root` are offered: the chosen folder itself holds the
-/// undo log, so it is never renamed.
+/// Folder-name fixes for folders strictly inside `root` (Rename only:
+/// `Season 2` -> `Season 02`, adding the year / `{tmdb-ID}`, official
+/// extras folder names). Deepest first, applied after file renames.
+/// The scanned folder itself is handled by [`starting_folder_fix`].
 pub fn folder_fixes(root: &Path, rows: &[Row]) -> Vec<FolderFix> {
     let mut out: Vec<FolderFix> = vec![];
     let key = |p: &Path| p.to_string_lossy().to_lowercase();
@@ -2169,9 +2165,9 @@ pub fn folder_fixes(root: &Path, rows: &[Row]) -> Vec<FolderFix> {
                     if Some(sn) == a.season {
                         let want = format!("Season {sn:02}");
                         let why = if sn == 0 && !dname.to_lowercase().starts_with("season") {
-                            "Plex keeps specials in \"Season 00\"".to_string()
+                            "Specials go in \"Season 00\"".to_string()
                         } else {
-                            "Plex season folders are \"Season NN\"".to_string()
+                            "Season folders are named \"Season NN\"".to_string()
                         };
                         add(&dir, want, why, &mut out);
                     }
@@ -2184,7 +2180,7 @@ pub fn folder_fixes(root: &Path, rows: &[Row]) -> Vec<FolderFix> {
                 if let (Some(k), Some(dk)) = (a.extra, extra_of_dir(&dname))
                     && k == dk
                 {
-                    add(&dir, k.folder().to_string(), "official Plex extras folder name".into(), &mut out);
+                    add(&dir, k.folder().to_string(), "official extras folder name".into(), &mut out);
                 }
                 None
             }
@@ -2213,7 +2209,7 @@ pub fn folder_fixes(root: &Path, rows: &[Row]) -> Vec<FolderFix> {
         let why = match (add_year, add_tmdb) {
             (true, true) => format!("adds the year and the TMDB id (widely used: \"{fmt}\")"),
             (true, false) => format!("adds the year (widely used: \"{fmt}\")"),
-            _ => "adds the TMDB id (Plex then skips its own guess)".to_string(),
+            _ => "adds the TMDB id (the media server can then skip its own guess)".to_string(),
         };
         add(&td, want, why, &mut out);
     }
@@ -2228,6 +2224,130 @@ pub fn folder_fixes(root: &Path, rows: &[Row]) -> Vec<FolderFix> {
     }
     out.sort_by_key(|f| std::cmp::Reverse(f.from.components().count()));
     out
+}
+
+/// Consensus title/year/TMDB id for the files in a scan (included videos
+/// only). `None` if the folder holds more than one title.
+fn consensus_title(rows: &[Row]) -> Option<(String, Option<u16>, Option<u64>)> {
+    let mut title: Option<String> = None;
+    let mut year: Option<u16> = None;
+    let mut tmdb: Option<u64> = None;
+    let mut any = false;
+    for r in rows.iter().filter(|r| r.include && r.subtitle_of.is_none() && r.analysis.kind != Kind::Skip) {
+        if r.analysis.title.is_empty() || missing(&r.analysis).is_some() {
+            continue;
+        }
+        any = true;
+        match &title {
+            None => title = Some(r.analysis.title.clone()),
+            Some(t) if norm(t) == norm(&r.analysis.title) => {}
+            Some(_) => return None,
+        }
+        if year.is_none() {
+            year = r.analysis.year;
+        }
+        if tmdb.is_none() {
+            tmdb = r.analysis.tmdb_id;
+        }
+    }
+    title.filter(|_| any).map(|t| (t, year, tmdb))
+}
+
+/// True when `root` is a show / movie title folder for this analysis
+/// (including a near-miss: missing year, wrong case, dots).
+fn root_matches_title(root: &Path, a: &Analysis) -> bool {
+    if a.title.is_empty() {
+        return false;
+    }
+    let (ft, _, _) = parse_title_folder(&name_of(root));
+    !ft.is_empty() && norm(&ft) == norm(&a.title)
+}
+
+/// Drop the leading `Show (Year)/` or `Movie (Year)/` component when the
+/// scanned folder is already that title folder, so Full sort does not nest
+/// a second copy of the show or movie folder inside itself.
+fn strip_leading_title_folder(rel: PathBuf, a: &Analysis) -> PathBuf {
+    let mut comps = rel.components();
+    let Some(first) = comps.next() else {
+        return rel;
+    };
+    let name = first.as_os_str().to_string_lossy();
+    let (ft, _, _) = parse_title_folder(&name);
+    if ft.is_empty() || a.title.is_empty() || norm(&ft) != norm(&a.title) {
+        return rel;
+    }
+    let rest = comps.as_path();
+    if rest.as_os_str().is_empty() { rel } else { rest.to_path_buf() }
+}
+
+fn in_extras_folder(path: &Path) -> bool {
+    extra_of_dir(&name_of(&dir_of(path))).is_some()
+}
+
+/// Path of an extra that already sits in a recognized extras folder:
+/// keep the original file name and extras-folder name. When `strip_title`
+/// is set (scanned folder is the show/movie root), the dest is
+/// `Deleted Scenes\original.mkv`; otherwise it is
+/// `Show (Year)\Deleted Scenes\original.mkv`.
+fn extras_keep_rel(source: &Path, a: &Analysis, strip_title: bool) -> Option<PathBuf> {
+    let fname = source.file_name()?;
+    let extras = name_of(&dir_of(source));
+    let mut p = PathBuf::new();
+    if !strip_title {
+        if a.title.is_empty() {
+            return None;
+        }
+        let top = safe_component(&name_with_year(&a.title, a.year));
+        let top = match a.tmdb_id {
+            Some(id) => format!("{top} {{tmdb-{id}}}"),
+            None => top,
+        };
+        p.push(top);
+    }
+    p.push(extras);
+    p.push(fname);
+    Some(p)
+}
+
+/// Optional rename of the scanned folder itself when it is clearly this
+/// show or movie but the name is a little off (no year, wrong case, dots).
+/// Unticked by default. The undo log for a ticked rename is written in the
+/// parent folder, and the folder is renamed last, so Undo still works.
+pub fn starting_folder_fix(root: &Path, rows: &[Row]) -> Option<FolderFix> {
+    let (title, year, tmdb) = consensus_title(rows)?;
+    let tname = name_of(root);
+    let (ft, fy, ftmdb) = parse_title_folder(&tname);
+    if ft.is_empty() || norm(&ft) != norm(&title) {
+        return None;
+    }
+    let year = year.or(fy);
+    let mut want = safe_component(&name_with_year(&title, year));
+    if let Some(m) = EDITION_TAG.find(&tname) {
+        want.push(' ');
+        want.push_str(m.as_str());
+    }
+    if let Some(id) = ftmdb.or(tmdb) {
+        want.push_str(&format!(" {{tmdb-{id}}}"));
+    }
+    if want.is_empty() || tname == want {
+        return None;
+    }
+    let to = root.with_file_name(&want);
+    let mut fix = FolderFix {
+        from: root.to_path_buf(),
+        to: to.clone(),
+        why: format!(
+            "the scanned folder is this title, but the name is a little off; \
+             optional rename to \"{want}\" (unticked; if you tick it, the undo \
+             log is written beside the folder and the folder is renamed last)"
+        ),
+        include: false,
+        problem: None,
+    };
+    if to.exists() && !same_file(root, &to) {
+        fix.problem = Some("A folder or file with that name already exists: left as it is".into());
+    }
+    Some(fix)
 }
 
 /// Where the files go. `None` = in place (inside the scanned folder).
@@ -2256,10 +2376,11 @@ pub fn build_plan(root: &Path, rows: &[Row], dest: &Destination) -> Plan {
 }
 
 /// [`build_plan`] for either mode. Rename only: every file keeps its
-/// folder (`dest` is ignored) and the ticked `fixes` are added after all
-/// file items, deepest folder first, so file names are computed with the
-/// folder names as they are now and the folders are renamed last.
-/// Episode titles are included in new names (the default).
+/// folder (`dest` is ignored). Ticked `fixes` (including an optional
+/// starting-folder rename) are added after all file items, deepest
+/// folder first, so file names are computed with the folder names as
+/// they are now and the folders are renamed last. Episode titles are
+/// included in new names (the default).
 pub fn build_plan_mode(root: &Path, rows: &[Row], dest: &Destination, mode: PlexMode, fixes: &[FolderFix]) -> Plan {
     build_plan_opts(root, rows, dest, mode, fixes, true)
 }
@@ -2311,10 +2432,7 @@ pub fn build_plan_opts(
         };
         let analysis = naming.as_ref().unwrap_or(&r.analysis);
         let (lib_root, rel) = match r.subtitle_of {
-            None if rename_only => {
-                (current_dir.clone(), rename_only_name(analysis, ext, &current_dir).map(PathBuf::from))
-            }
-            None => (dest.root_for(library_of(analysis), root), relative_path(analysis, ext)),
+            None => video_lib_and_rel(analysis, &r.source, root, dest, mode),
             Some(v) => match video_final.get(&v) {
                 Some((_, vp)) if rename_only => {
                     // a subtitle stays in its own folder, named after its video
@@ -2372,10 +2490,39 @@ pub fn build_plan_opts(
         by_index[i] = Some(item);
     }
     let mut items: Vec<PlanItem> = by_index.into_iter().flatten().collect();
-    if rename_only {
-        items.extend(fixes.iter().map(folder_fix_item));
-    }
+    items.extend(fixes.iter().map(folder_fix_item));
     Plan { root: root.to_path_buf(), items }
+}
+
+fn video_lib_and_rel(
+    analysis: &Analysis,
+    source: &Path,
+    root: &Path,
+    dest: &Destination,
+    mode: PlexMode,
+) -> (PathBuf, Option<PathBuf>) {
+    let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let (_, ext) = split_name(&name);
+    let current_dir = dir_of(source);
+    let extra_here = analysis.kind == Kind::Extra && in_extras_folder(source);
+    if mode == PlexMode::RenameOnly {
+        if extra_here {
+            return (current_dir, Some(PathBuf::from(name)));
+        }
+        return (current_dir.clone(), rename_only_name(analysis, ext, &current_dir).map(PathBuf::from));
+    }
+    let lib_root = dest.root_for(library_of(analysis), root);
+    let strip = lib_root == root && root_matches_title(root, analysis);
+    if extra_here {
+        if let Some(rel) = extras_keep_rel(source, analysis, strip) {
+            return (lib_root, Some(rel));
+        }
+        // no show/movie title to hang the extras folder on: leave the file where it is
+        return (current_dir, Some(PathBuf::from(name)));
+    }
+    let rel =
+        relative_path(analysis, ext).map(|rel| if strip { strip_leading_title_folder(rel, analysis) } else { rel });
+    (lib_root, rel)
 }
 
 fn folder_fix_item(f: &FolderFix) -> PlanItem {
@@ -3623,5 +3770,177 @@ mod subtitle_scan_tests {
                 "Firefly/Season 04/Firefly - s04e03.eng.srt".to_string(),
             ]
         );
+    }
+}
+
+/// Starting-folder awareness, extras left in place, and a starting-folder
+/// rename whose undo log lives in the parent.
+#[cfg(test)]
+mod starting_folder_and_extras_tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+
+    fn touch(p: &Path) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, b"x").unwrap();
+    }
+
+    fn scan(root: &Path) -> Vec<Row> {
+        let mut files = vec![];
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else {
+                    files.push(p);
+                }
+            }
+        }
+        analyze_files_mode(root, &files, PlexMode::FullSort)
+    }
+
+    fn find<'a>(plan: &'a Plan, end: &str) -> &'a PlanItem {
+        plan.items.iter().find(|i| i.source.ends_with(end)).unwrap()
+    }
+
+    #[test]
+    fn full_sort_does_not_nest_inside_a_correct_show_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let show = d.path().join("The Expanse (2015)");
+        touch(&show.join("Season 01/The Expanse (2015) - s01e01.mkv"));
+        let rows = scan(&show);
+        assert!(starting_folder_fix(&show, &rows).is_none(), "already named right");
+        let plan = build_plan(&show, &rows, &Destination::default());
+        let item = find(&plan, "The Expanse (2015) - s01e01.mkv");
+        assert_eq!(item.status, Status::AlreadySorted, "{:?} -> {}", item.status, item.dest_path.display());
+        assert_eq!(item.dest_path, show.join("Season 01/The Expanse (2015) - s01e01.mkv"));
+        assert!(
+            !item.dest_path.ends_with("The Expanse (2015)/Season 01/The Expanse (2015) - s01e01.mkv")
+                || item.dest_path.strip_prefix(&show).unwrap().components().count() == 2,
+            "must not nest Show (Year) inside itself: {}",
+            item.dest_path.display()
+        );
+    }
+
+    #[test]
+    fn full_sort_does_not_nest_inside_a_correct_movie_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let movie = d.path().join("Heat (1995)");
+        touch(&movie.join("Heat (1995).mkv"));
+        let rows = scan(&movie);
+        assert!(starting_folder_fix(&movie, &rows).is_none());
+        let plan = build_plan(&movie, &rows, &Destination::default());
+        let item = find(&plan, "Heat (1995).mkv");
+        assert_eq!(item.status, Status::AlreadySorted);
+        assert_eq!(item.dest_path, movie.join("Heat (1995).mkv"));
+    }
+
+    #[test]
+    fn library_destination_from_a_show_folder_still_uses_the_library_root() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = d.path().join("TV Shows");
+        let show = lib.join("The Expanse (2015)");
+        touch(&show.join("Season 01/The Expanse (2015) - s01e01.mkv"));
+        let rows = scan(&show);
+        let dest = Destination { movies_root: None, tv_root: Some(lib.clone()) };
+        let plan = build_plan(&show, &rows, &dest);
+        let item = find(&plan, "The Expanse (2015) - s01e01.mkv");
+        assert_eq!(item.status, Status::AlreadySorted);
+        assert_eq!(item.dest_path, show.join("Season 01/The Expanse (2015) - s01e01.mkv"));
+    }
+
+    #[test]
+    fn near_miss_show_folder_offers_unticked_fix_and_does_not_nest() {
+        let d = tempfile::tempdir().unwrap();
+        let show = d.path().join("the.expanse");
+        touch(&show.join("Season 1/The.Expanse.2015.S01E01.mkv"));
+        let rows = scan(&show);
+        let ep = rows.iter().find(|r| r.source.ends_with("The.Expanse.2015.S01E01.mkv")).unwrap();
+        assert_eq!(ep.analysis.kind, Kind::Episode);
+        assert_eq!(ep.analysis.title, "The Expanse");
+        let fix = starting_folder_fix(&show, &rows).expect("near-miss starting folder should be offered");
+        assert!(!fix.include, "folder fix is unticked by default");
+        assert_eq!(name_of(&fix.to), "The Expanse (2015)");
+        assert_eq!(fix.from, show);
+        let plan = build_plan_mode(&show, &rows, &Destination::default(), PlexMode::FullSort, &[fix.clone()]);
+        let item = find(&plan, "The.Expanse.2015.S01E01.mkv");
+        assert_eq!(item.status, Status::Move);
+        assert_eq!(item.dest_path, show.join("Season 01/The Expanse (2015) - s01e01.mkv"));
+        let dir_items: Vec<_> = plan.items.iter().filter(|i| i.is_dir).collect();
+        assert_eq!(dir_items.len(), 1);
+        assert_eq!(dir_items[0].status, Status::Unchanged, "unticked starting-folder fix is not applied");
+    }
+
+    #[test]
+    fn starting_folder_rename_writes_log_in_parent_and_undo_restores() {
+        let d = tempfile::tempdir().unwrap();
+        let parent = d.path();
+        let show = parent.join("the.expanse");
+        touch(&show.join("Season 1/The.Expanse.2015.S01E01.mkv"));
+        let rows = scan(&show);
+        let mut fix = starting_folder_fix(&show, &rows).unwrap();
+        fix.include = true;
+        let plan = build_plan_mode(&show, &rows, &Destination::default(), PlexMode::FullSort, &[fix]);
+        assert_eq!(crate::ops::undo_log_dir(&plan), parent);
+        let rep = crate::ops::execute(&plan, &AtomicBool::new(false), &mut |_, _, _| {});
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        let renamed = parent.join("The Expanse (2015)");
+        assert!(renamed.join("Season 01/The Expanse (2015) - s01e01.mkv").is_file());
+        assert!(!show.exists(), "old starting folder name is gone");
+        let log = rep.undo_log.clone().expect("undo log");
+        assert_eq!(log.parent().unwrap(), parent, "log is written beside the renamed folder, not inside it");
+        assert_eq!(crate::ops::find_latest_log(&renamed).as_deref(), Some(log.as_path()));
+        let u = crate::ops::undo(&log, &mut |_, _| {});
+        assert!(u.errors.is_empty(), "{:?}", u.errors);
+        assert!(show.join("Season 1/The.Expanse.2015.S01E01.mkv").is_file());
+        assert!(!renamed.exists(), "Undo restores the original folder name");
+        assert!(crate::ops::find_latest_log(&show).is_none(), "undone log is no longer current");
+    }
+
+    /// In 3.0.7, files in a show-level "Deleted Scenes" folder were already
+    /// classified as Kind::Extra (extra_of_dir is checked before TV-episode
+    /// detection), not as episodes — even with SxxExx in the name. Specials
+    /// was (and still is) season 0, not an extras folder. 3.0.7 would still
+    /// propose a cleaned extra file name via relative_path / extra_display_name,
+    /// and Full sort from the show folder could also nest a second show folder.
+    /// Now those extras are left in place, with a Why note.
+    #[test]
+    fn extras_in_deleted_scenes_are_left_in_place_even_with_sxxexx_names() {
+        let d = tempfile::tempdir().unwrap();
+        let show = d.path().join("The Expanse (2015)");
+        touch(&show.join("Season 01/The Expanse (2015) - s01e01.mkv"));
+        touch(&show.join("Deleted Scenes/The.Expanse.S01E01.Deleted.mkv"));
+        touch(&show.join("Specials/The.Expanse.S00E01.mkv"));
+        let rows = scan(&show);
+        let extra = rows.iter().find(|r| r.source.ends_with("The.Expanse.S01E01.Deleted.mkv")).unwrap();
+        assert_eq!(extra.analysis.kind, Kind::Extra);
+        assert_eq!(extra.analysis.extra, Some(ExtraKind::DeletedScenes));
+        let why = extra.analysis.why_text();
+        assert!(why.contains("Deleted Scenes"), "{why}");
+        assert!(why.to_lowercase().contains("left in place"), "{why}");
+        let special = rows.iter().find(|r| r.source.ends_with("The.Expanse.S00E01.mkv")).unwrap();
+        assert_eq!(special.analysis.kind, Kind::Episode);
+        assert_eq!(special.analysis.season, Some(0));
+        let plan = build_plan(&show, &rows, &Destination::default());
+        let ex = find(&plan, "The.Expanse.S01E01.Deleted.mkv");
+        assert_eq!(ex.status, Status::AlreadySorted, "extras stay in Deleted Scenes with the original name");
+        assert_eq!(ex.dest_path, show.join("Deleted Scenes/The.Expanse.S01E01.Deleted.mkv"));
+        let sp = find(&plan, "The.Expanse.S00E01.mkv");
+        assert_eq!(sp.status, Status::Move);
+        assert_eq!(sp.dest_path, show.join("Season 00/The Expanse (2015) - s00e01.mkv"));
+    }
+
+    #[test]
+    fn extras_in_a_parent_scan_follow_the_show_but_keep_their_file_name() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("Downloads");
+        touch(&root.join("The Expanse (2015)/Deleted Scenes/The.Expanse.S01E01.Deleted.mkv"));
+        let rows = scan(&root);
+        let plan = build_plan(&root, &rows, &Destination::default());
+        let ex = find(&plan, "The.Expanse.S01E01.Deleted.mkv");
+        assert_eq!(ex.status, Status::AlreadySorted);
+        assert_eq!(ex.dest_path, root.join("The Expanse (2015)/Deleted Scenes/The.Expanse.S01E01.Deleted.mkv"));
     }
 }

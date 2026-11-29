@@ -794,15 +794,21 @@ impl App {
             return;
         };
         let mode = self.plex.scanned_mode;
+        let old = std::mem::take(&mut self.plex.fixes);
         if mode == PlexMode::RenameOnly {
             // recompute from the (possibly edited) rows; keep the user's ticks
-            let old = std::mem::take(&mut self.plex.fixes);
             self.plex.fixes = plex::folder_fixes(&root, &self.plex.rows);
-            for f in self.plex.fixes.iter_mut() {
-                f.include = f.problem.is_none() && old.iter().any(|o| o.include && o.from == f.from && o.to == f.to);
-            }
         } else {
             self.plex.fixes.clear();
+        }
+        if let Some(f) = plex::starting_folder_fix(&root, &self.plex.rows) {
+            if !self.plex.fixes.iter().any(|e| e.from == f.from) {
+                self.plex.fixes.push(f);
+                self.plex.fixes.sort_by_key(|f| std::cmp::Reverse(f.from.components().count()));
+            }
+        }
+        for f in self.plex.fixes.iter_mut() {
+            f.include = f.problem.is_none() && old.iter().any(|o| o.include && o.from == f.from && o.to == f.to);
         }
         self.plex.plan = Some(plex::build_plan_opts(
             &root,
@@ -827,13 +833,6 @@ impl App {
                         .iter()
                         .filter(|r| r.subtitle_of.is_none() && r.analysis.confidence == Confidence::Low)
                         .count();
-                    self.plex.status = format!(
-                        "Analyzed {} videos and {} subtitles{}{} - check the proposals (red = please check), then Apply. Nothing has been changed yet.",
-                        rows.len() - subs,
-                        subs,
-                        if low > 0 { format!(", {low} need a look") } else { String::new() },
-                        if cancelled { " (scan canceled: partial)" } else { "" }
-                    );
                     self.plex.root = Some(root);
                     self.plex.scanned_mode = mode;
                     self.plex.fixes.clear();
@@ -842,9 +841,41 @@ impl App {
                     self.plex.errors = errors;
                     self.plex.selected = None;
                     self.plex_rebuild_plan();
+                    let n_move = self
+                        .plex
+                        .plan
+                        .as_ref()
+                        .map(|p| p.items.iter().filter(|i| i.status == Status::Move).count())
+                        .unwrap_or(0);
+                    let look = if low > 0 { format!(", {low} need a look") } else { String::new() };
+                    let partial = if cancelled { " (scan canceled: partial)" } else { "" };
+                    self.plex.status = if n_move == 0 {
+                        format!(
+                            "Analyzed {} videos and {} subtitles{look}. Already organized, nothing to change.{partial}",
+                            self.plex.rows.len() - subs,
+                            subs
+                        )
+                    } else {
+                        format!(
+                            "Analyzed {} videos and {} subtitles{look}{partial} - check the proposals (red = please check), then Apply. Nothing has been changed yet.",
+                            self.plex.rows.len() - subs,
+                            subs
+                        )
+                    };
                     finished = true;
                 }
                 PlexMsg::Applied(rep) => {
+                    if let Some(p) = rep.undo_log.as_ref().and_then(|p| {
+                        ops::read_log(p).ok().and_then(|log| {
+                            log.moves.iter().rev().find(|m| m.is_dir && m.from == log.root).map(|m| m.to.clone())
+                        })
+                    }) {
+                        if p.is_dir() {
+                            self.s.plex.source = p.to_string_lossy().into_owned();
+                            push_recent(&mut self.s.plex.recent, &self.s.plex.source);
+                            self.save_settings();
+                        }
+                    }
                     self.plex.status = format!(
                         "Done: {} files / folders renamed or moved, {} errors{}. Undo is available.",
                         rep.moved,
@@ -856,6 +887,16 @@ impl App {
                     finished = true;
                 }
                 PlexMsg::Undone(rep) => {
+                    if let Ok(log) = ops::read_log(&rep.log_path) {
+                        if log.root.is_dir() {
+                            let cur = PathBuf::from(self.s.plex.source.trim());
+                            if cur != log.root {
+                                self.s.plex.source = log.root.to_string_lossy().into_owned();
+                                push_recent(&mut self.s.plex.recent, &self.s.plex.source);
+                                self.save_settings();
+                            }
+                        }
+                    }
                     self.plex.status = format!(
                         "Undo: {} files restored, {} empty folders removed, {} problems.",
                         rep.restored,
@@ -938,7 +979,7 @@ impl App {
         self.plex.status = if self.plex.scanned_mode == PlexMode::RenameOnly {
             "Renaming files…".into()
         } else {
-            "Moving files into the Plex layout…".into()
+            "Moving files into the library layout…".into()
         };
         self.plex.worker = Some(spawn_plex(ctx, PlexJob::Apply, move |tx, cancel, ctx| {
             let mut t = Ticker::new();
@@ -1196,7 +1237,7 @@ impl App {
                         let btn = egui::Button::new(RichText::new(label).strong());
                         if ui
                             .add_enabled(!self.plex.busy(), btn)
-                            .on_hover_text("Read the folder and propose a Plex layout (nothing is changed)")
+                            .on_hover_text("Read the folder and propose a library layout (nothing is changed)")
                             .clicked()
                         {
                             self.plex_scan(ctx);
@@ -1232,7 +1273,7 @@ impl App {
                     let hint = if self.s.plex.rename_only {
                         "files are renamed in their own folders"
                     } else {
-                        "files are moved into new Plex folders"
+                        "files are moved into new library folders"
                     };
                     ui.label(RichText::new(hint).weak());
                     if self.plex.root.is_some() && self.plex.scanned_mode != self.plex_mode() {
@@ -1260,9 +1301,9 @@ impl App {
                         let before =
                             (self.s.plex.in_place, self.s.plex.movies_root.clone(), self.s.plex.tv_root.clone());
                         ui.radio_value(&mut self.s.plex.in_place, true, "Inside source folder")
-                            .on_hover_text("Build the Plex folders inside the scanned folder");
+                            .on_hover_text("Build the library folders inside the scanned folder");
                         ui.radio_value(&mut self.s.plex.in_place, false, "Library folders")
-                            .on_hover_text("Move movies and TV shows into your Plex library folders");
+                            .on_hover_text("Move movies and TV shows into your library folders");
                         if !self.s.plex.in_place {
                             for (label, which) in [("Movies:", 0), ("TV shows:", 1)] {
                                 ui.label(label);
@@ -1275,7 +1316,7 @@ impl App {
                                 );
                                 if ui.small_button("…").on_hover_text("Browse").clicked()
                                     && let Some(p) =
-                                        rfd::FileDialog::new().set_title("Plex library folder").pick_folder()
+                                        rfd::FileDialog::new().set_title("Library folder").pick_folder()
                                 {
                                     if let Some(r) = self.blocked_reason(&p) {
                                         self.dialog =
@@ -1363,11 +1404,13 @@ impl App {
                 };
                 let ok = n > 0 && problem.is_none() && !self.plex.busy() && !self.locked();
                 let dirs = self.plex.plan.as_ref().map(|p| p.items.iter().filter(|i| i.is_dir && i.status == Status::Move).count()).unwrap_or(0);
-                let text = match (n, self.plex.scanned_mode) {
-                    (0, _) => "✔ Apply".to_string(),
-                    (_, PlexMode::RenameOnly) if dirs > 0 => format!("✔ Apply - rename {} files and {dirs} folders", n - dirs),
-                    (_, PlexMode::RenameOnly) => format!("✔ Apply - rename {n} files"),
-                    _ => format!("✔ Apply - move {n} files into the Plex layout"),
+                let scanned = self.plex.plan.is_some();
+                let text = match (n, self.plex.scanned_mode, scanned) {
+                    (0, _, true) => "Already organized, nothing to change".to_string(),
+                    (0, _, _) => "✔ Apply".to_string(),
+                    (_, PlexMode::RenameOnly, _) if dirs > 0 => format!("✔ Apply - rename {} files and {dirs} folders", n - dirs),
+                    (_, PlexMode::RenameOnly, _) => format!("✔ Apply - rename {n} files"),
+                    _ => format!("✔ Apply - move {n} files into the library layout"),
                 };
                 let btn = if ok {
                     egui::Button::new(RichText::new(text).strong().color(Color32::WHITE)).fill(green().gamma_multiply(0.9))
@@ -1377,6 +1420,7 @@ impl App {
                 .min_size(Vec2::new(300.0, h));
                 let r = ui.add_enabled(ok, btn).on_disabled_hover_text(match &problem {
                     Some(p) => p.clone(),
+                    None if scanned && n == 0 => "Already organized, nothing to change".into(),
                     None => "Scan a folder first (nothing to move yet)".into(),
                 });
                 if r.clicked() {
@@ -1386,7 +1430,7 @@ impl App {
                 let r = ui.add_enabled(log.is_some() && !self.plex.busy() && !self.locked(), egui::Button::new("↩ Undo last run").min_size(Vec2::new(170.0, h)));
                 let r = match &log {
                     Some(p) => r.on_hover_text(format!("Moves the files back using {}", p.display())),
-                    None => r.on_disabled_hover_text("No undo log (Organimizer-undo-*.json) in the source folder"),
+                    None => r.on_disabled_hover_text("No undo log (Organimizer-undo-*.json) in the source folder or beside it"),
                 };
                 if r.clicked()
                     && let Some(p) = log
@@ -1427,7 +1471,7 @@ impl App {
                 } else {
                     "Choose the folder with your movies or TV episodes and click Scan.\n\
                      Rename only (default): your folders are already right, each file is renamed where it is.\n\
-                     Full sort: a mixed folder, Organimizer builds the Plex folders and moves the files.\n\
+                     Full sort: a mixed folder, Organimizer builds the library folders and moves the files.\n\
                      Organimizer proposes names like “Movies\\Heat (1995)\\Heat (1995).mkv” and \
                      “TV Shows\\Show (2008)\\Season 01\\Show (2008) - s01e02.mkv”, with subtitles and extras.\n\
                      You check and correct every proposal before anything is moved."
@@ -1521,7 +1565,7 @@ impl App {
             .column(Column::initial(fs * 26.0).at_least(80.0).clip(true))
             .column(Column::remainder().at_least(60.0).clip(true))
             .header(row_h + 4.0, |mut h| {
-                let new_col = if self.plex.scanned_mode == PlexMode::RenameOnly { "New name (Plex)" } else { "New location (Plex)" };
+                let new_col = if self.plex.scanned_mode == PlexMode::RenameOnly { "New name" } else { "New location" };
                 for t in ["", "Match", "Type", "Current file", new_col, "Why"] {
                     h.col(|ui| {
                         ui.label(RichText::new(t).strong());
@@ -1629,10 +1673,11 @@ impl App {
 }
 
 impl App {
-    /// Rename only: folder-name fixes as their own rows, unticked by
-    /// default. Ticked ones are renamed after the files (deepest first).
+    /// Folder-name fixes as their own rows, unticked by default (Rename
+    /// only inner folders, plus an optional starting-folder rename in
+    /// either mode). Ticked ones are renamed after the files (deepest first).
     fn plex_folder_fixes(&mut self, ui: &mut egui::Ui) {
-        if self.plex.scanned_mode != PlexMode::RenameOnly || self.plex.fixes.is_empty() {
+        if self.plex.fixes.is_empty() {
             return;
         }
         let root = self.plex.root.clone().unwrap_or_default();
@@ -1648,8 +1693,15 @@ impl App {
                     let from = f
                         .from
                         .strip_prefix(&root)
+                        .ok()
+                        .filter(|p| !p.as_os_str().is_empty())
                         .map(|p| p.display().to_string())
-                        .unwrap_or_else(|_| f.from.display().to_string());
+                        .unwrap_or_else(|| {
+                            f.from
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| f.from.display().to_string())
+                        });
                     let to = f.to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     let ok = f.problem.is_none();
                     if ui
@@ -1992,7 +2044,7 @@ impl App {
                         if rename_only {
                             "Rename files?".to_string()
                         } else {
-                            "Move files into the Plex layout?".to_string()
+                            "Move files into the library layout?".to_string()
                         },
                         format!(
                             "{n} {dest}.{}\n\nExisting files and folders are never overwritten. \

@@ -1,7 +1,7 @@
 # Organimizer 3.0.7
 
 By PrimeCrew Software. Formerly **PhotoSorter** (2.x; the last PhotoSorter
-release is [v2.0.5](https://github.com/primecrew/organimizer/releases/tag/v2.0.5)).
+release is [v2.0.5](https://github.com/primecrew/Organimizer/releases/tag/v2.0.5)).
 
 Organimizer is a Windows 10/11 desktop app (Rust + eframe/egui). It ships as a
 portable zip (one exe you can run from any folder) and an optional installer,

@@ -4,7 +4,7 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
-## 3.0.8 – offline user guide with screenshots (branch `v3-organimizer`, not released yet)
+## 3.0.8 – packaged user guide, starting-folder awareness, extras left in place (branch `v3-organimizer`, not released yet)
 - **Help › User Guide** (F1) opens an offline HTML guide next to the program
   (`docs\index.html`), with dark-mode screenshots, the same way Encode FFS
   does. The installer and portable zip ship the guide. If that copy is
@@ -13,6 +13,26 @@ Linux and under Wine only, not on a real Windows PC.
 - The guide covers rename rules and presets (with worked examples), the
   Movies & TV tab (Rename only, Full sort, folder fixes, Episode titles,
   amber and red rows, subtitle flags, undo) and photo/video sorting.
+- **Starting-folder awareness:** Full sort no longer nests a second
+  `Show (Year)` / `Movie (Year)` folder when you scan a folder that is
+  already the show or movie root. Season folders (or the movie file) go
+  directly inside it. If that folder is clearly the right title but the
+  name is a little off (no year, wrong case, dots), an **unticked**
+  folder-fix row offers to rename it. The undo log for a ticked starting-folder
+  rename is written in the parent (not inside the folder being renamed),
+  files are moved first, the folder is renamed last, and the Source path
+  is updated so Undo still finds the log.
+- **Already organized:** when a scan has nothing to move or rename, Apply
+  is disabled and the button and status say “Already organized, nothing to change”.
+- **Extras folders** (Deleted Scenes, Featurettes, Behind The Scenes,
+  Interviews, Scenes, Shorts, Trailers, Other, Extras) are left in place,
+  even when the files have `SxxExx` names. They are shown as extras with a
+  Why note; they are never treated as episodes. Specials remains season 0
+  (`Season 00`), not an extras folder.
+- Server-neutral wording: the header, About description, and Movies & TV
+  columns / buttons say “library layout” / “Plex, Jellyfin, and Emby”
+  instead of “for Plex” or “New name (Plex)”.
+- GitHub repository URLs now use `primecrew/Organimizer` (capital O).
 
 ## 3.0.7 – SDH/forced subtitle detection, Movies & TV tab (branch `v3-organimizer`, not released yet)
 - Subtitles that have no SDH / forced flag in the file name are read (first 2 MB;

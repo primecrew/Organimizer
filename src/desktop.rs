@@ -30,7 +30,7 @@ pub const GUIDE_DIR: &str = "docs";
 /// Offline user guide (Help › User Guide / F1) when it shipped with the app.
 pub const GUIDE_INDEX: &str = "index.html";
 /// Online user guide, used when the offline copy is not next to the exe.
-pub const USER_GUIDE_URL: &str = "https://github.com/primecrew/organimizer/blob/v3-organimizer/docs/v3/USER-GUIDE.md";
+pub const USER_GUIDE_URL: &str = "https://github.com/primecrew/Organimizer/blob/v3-organimizer/docs/v3/USER-GUIDE.md";
 
 fn regular_file(p: PathBuf) -> Result<PathBuf, PathBuf> {
     match std::fs::symlink_metadata(&p) {

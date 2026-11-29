@@ -2,7 +2,7 @@
 name = "organimizer"
 version = "3.0.8"
 edition = "2024"
-description = "Organimizer: rename and sort files into date folders, and organize movies and TV shows for Plex"
+description = "Organimizer: rename and sort files into date folders, and organize movies and TV shows for Plex, Jellyfin, and Emby"
 license = "GPL-3.0-or-later"
 authors = ["PrimeCrew Software"]
 

@@ -40,11 +40,13 @@ Use this when the folders are already right and only the **file names** need fix
 
   Edition tags and `- pt1` / `- pt2` parts are kept.
 - You can scan a Season folder, a show or movie folder, or a whole library folder. Organimizer walks into the folders below. When you choose a Season folder itself, the show folder above it is still used for the show name.
-- Extras in an extras folder (`Featurettes`, `Trailers`, …) stay there with a clean name. Extras next to the movie keep the inline suffix (`Teaser-trailer.mkv`). Subtitles stay in their folder and take their video’s new name.
+- Extras already in an extras folder (`Featurettes`, `Trailers`, `Deleted Scenes`, …) are left as they are, including the file name. Extras next to the movie keep the inline suffix (`Teaser-trailer.mkv`). Subtitles stay in their folder and take their video’s new name.
 
 ### Full sort
 
 Use this for a mixed folder of downloads or rips that still needs the whole layout. Organimizer builds `Show (Year)\Season NN\` and `Movie (Year)\` (with the extras folders) and **moves** the files into them.
+
+If you start in a folder that is already the show or movie root (`Show Title (Year)` or `Movie Title (Year)`), Full sort notices that and does **not** create another `Show (Year)` folder inside it. Season folders (or the movie file) go directly inside the folder you scanned. If the folder is clearly the right title but the name is a little off (no year, wrong case, dots), an **unticked folder-fix** row offers to rename it to the usual `Title (Year)` form.
 
 ![The Movies & TV tab in Full sort, Destination set to Inside source folder, after scanning a downloads folder. Proposed paths include movie folders and Show\Season 01 paths.](images/movies-tv-full-sort.png)
 
@@ -54,6 +56,8 @@ Use this for a mixed folder of downloads or rips that still needs the whole layo
 - **Library folders** — move movies into your Movies library folder and episodes into your TV shows folder. Plex, Jellyfin and Emby all work best when movies and TV shows are in **separate library folders**.
 
 ![Full sort with Destination set to Library folders. The Movies and TV shows library paths are visible, and proposed destinations point into those libraries.](images/movies-tv-full-sort-library-folders.png)
+
+If a scan has nothing to move or rename, Apply is disabled and the button says **Already organized, nothing to change**.
 
 Both modes use the same preview, Apply, Undo last run, and never-overwrite rules.
 
@@ -70,7 +74,9 @@ Plex-style show folders are widely named `Show Title (yyyy)` (for example `Break
 - adding the year or `{tmdb-ID}` to a show or movie folder
 - official extras folder names (`Featurette` → `Featurettes`)
 
-Tick only the ones you want. They are renamed after the files, and Undo puts the old folder names back. A fix whose new name already exists is shown in amber and never applied. The folder you chose as the source itself is never renamed (it holds the undo log).
+Tick only the ones you want. They are renamed after the files, and Undo puts the old folder names back. A fix whose new name already exists is shown in amber and never applied.
+
+If the folder you chose as the source is clearly the show or movie but named a little off, a folder-fix row for **that starting folder** is also offered, unticked. If you tick it, the undo log is written **beside** the folder (in its parent), files are moved first, and the folder is renamed last, so Undo still works. The Source box is then updated to the new name.
 
 ## Episode titles
 
@@ -117,6 +123,8 @@ Editions use `{edition-Name}` on the file, for example `Blade Runner (1982) {edi
 
 Trailers, Featurettes, Behind The Scenes, Deleted Scenes, Interviews, Scenes, Shorts, Other.
 
+**Show-level extras** (a `Deleted Scenes`, `Featurettes`, `Trailers`, `Behind The Scenes`, `Interviews`, `Scenes`, `Shorts`, `Other` or `Extras` folder next to the `Season` folders) are left where they are. Files in those folders are not treated as episodes, even if the name looks like `S01E01`. Plex, Jellyfin and Emby pick extras up from the official folder name. `Specials` is not an extras folder: it is season 0 and is organized as `Season 00`.
+
 **TV shows:**
 
     TV Shows\
@@ -145,7 +153,7 @@ If two files of the same language still cannot be told apart, the second uses th
 
 ![The Apply confirmation for a Movies & TV run, summarising how many files will be renamed or moved, with a clear confirm action.](images/movies-tv-apply-confirm.png)
 
-**Apply** asks you to confirm, writes an undo log into the scanned folder, then applies the ticked rows. Existing files are never overwritten; a taken name gets ` (1)`. The source folder you chose is never renamed.
+**Apply** asks you to confirm, writes an undo log into the scanned folder (or into its parent, if you ticked a rename of the starting folder itself), then applies the ticked rows. Existing files are never overwritten; a taken name gets ` (1)`.
 
 **Undo last run** moves everything back, including folder-name fixes. It asks you to confirm first, the same way Apply does.
 

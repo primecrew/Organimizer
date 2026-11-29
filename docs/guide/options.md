@@ -53,7 +53,7 @@ The Auto priority order, used when Date source is **Auto** and by the **Insert d
 - **“Folder not allowed”:** the folder is on the blacklist (**Tools › Folder Blacklist**).
 - **TMDB says the key is not valid (401):** copy the key again from [TMDB’s API settings](https://www.themoviedb.org/settings/api) and paste it into Tools › Options.
 - **A movie is detected as something else:** click its name in the Movies & TV table and correct the type and title, or untick it.
-- **User guide not found:** put the `docs` folder (with `index.html`) next to `Organimizer.exe`, or use the [online guide](https://github.com/primecrew/organimizer/blob/v3-organimizer/docs/v3/USER-GUIDE.md).
+- **User guide not found:** put the `docs` folder (with `index.html`) next to `Organimizer.exe`, or use the [online guide](https://github.com/primecrew/Organimizer/blob/v3-organimizer/docs/v3/USER-GUIDE.md).
 
 ## Keyboard shortcuts
 

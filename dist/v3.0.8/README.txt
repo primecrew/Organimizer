@@ -2,7 +2,7 @@ Organimizer 3.0.8  -  file renamer, date sorter and movie / TV organizer
 ===============================================================================
 PrimeCrew Software, for Windows 10/11. Formerly PhotoSorter (2.x).
 Quick start and help: Help > User Guide (F1) opens the offline guide in docs\index.html
-  (shipped next to Organimizer.exe). Online: https://github.com/primecrew/organimizer/blob/v3-organimizer/docs/v3/USER-GUIDE.md
+  (shipped next to Organimizer.exe). Online: https://github.com/primecrew/Organimizer/blob/v3-organimizer/docs/v3/USER-GUIDE.md
 
 WHAT IT DOES
   Organize tab (the PhotoSorter pipeline):

@@ -182,10 +182,30 @@ pub fn new_log_path(root: &Path) -> PathBuf {
     p
 }
 
+/// Directory that should hold the undo log for this plan. When a ticked
+/// folder fix renames the scanned folder itself, that is the parent of
+/// `plan.root`; otherwise it is `plan.root`.
+pub fn undo_log_dir(plan: &Plan) -> PathBuf {
+    let renames_root = plan.items.iter().any(|i| i.is_dir && i.status == Status::Move && i.source == plan.root);
+    if renames_root {
+        plan.root
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| plan.root.clone())
+    } else {
+        plan.root.clone()
+    }
+}
+
 /// Execute the `Move` items of a plan.
 pub fn execute(plan: &Plan, cancel: &AtomicBool, progress: &mut dyn FnMut(usize, usize, &Path)) -> RunReport {
     let mut report = RunReport::default();
-    let log_path = new_log_path(&plan.root);
+    // If the plan renames the scanned folder itself, write the log in the
+    // parent so it is not inside the folder being renamed and Undo can
+    // still find it (see find_latest_log).
+    let log_dir = undo_log_dir(plan);
+    let log_path = new_log_path(&log_dir);
     let mut log = UndoLog {
         app: "Organimizer".into(),
         version: 1,
@@ -297,11 +317,11 @@ pub fn execute(plan: &Plan, cancel: &AtomicBool, progress: &mut dyn FnMut(usize,
     report
 }
 
-/// Most recent not-yet-undone log in `root`.
-pub fn find_latest_log(root: &Path) -> Option<PathBuf> {
-    let mut logs: Vec<PathBuf> = fs::read_dir(root)
-        .ok()?
-        .filter_map(|e| e.ok())
+fn list_undo_logs(dir: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return vec![];
+    };
+    rd.filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| {
             let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -309,13 +329,32 @@ pub fn find_latest_log(root: &Path) -> Option<PathBuf> {
                 && n.ends_with(".json")
                 && !n.ends_with(UNDO_DONE_SUFFIX)
         })
-        .collect();
-    // the timestamp after the prefix sorts chronologically
-    let stamp = |p: &PathBuf| {
-        let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        n.trim_start_matches(UNDO_PREFIX).trim_start_matches(LEGACY_UNDO_PREFIX).to_string()
-    };
-    logs.sort_by_key(stamp);
+        .collect()
+}
+
+fn undo_stamp(p: &PathBuf) -> String {
+    let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    n.trim_start_matches(UNDO_PREFIX).trim_start_matches(LEGACY_UNDO_PREFIX).to_string()
+}
+
+fn log_applies_to(path: &Path, root: &Path) -> bool {
+    match read_log(path) {
+        Ok(log) => log.root == root || log.moves.iter().any(|m| m.is_dir && (m.from == root || m.to == root)),
+        Err(_) => false,
+    }
+}
+
+/// Most recent not-yet-undone log for `root`. Looks in `root` and, when a
+/// starting-folder rename wrote the log beside it, in the parent folder
+/// for a log whose `root` or a directory move matches this folder.
+pub fn find_latest_log(root: &Path) -> Option<PathBuf> {
+    let mut logs = list_undo_logs(root);
+    if let Some(parent) = root.parent() {
+        if parent != root && !parent.as_os_str().is_empty() {
+            logs.extend(list_undo_logs(parent).into_iter().filter(|p| log_applies_to(p, root)));
+        }
+    }
+    logs.sort_by_key(|p| undo_stamp(p));
     logs.pop()
 }
 

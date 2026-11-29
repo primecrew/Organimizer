@@ -2028,7 +2028,7 @@ impl App {
                         ui.label(RichText::new(format!("v{}", about::VERSION)).weak().small());
                     });
                     ui.label(
-                        RichText::new("Rename & sort files into date folders · organize movies and TV shows for Plex")
+                        RichText::new("Rename & sort files into date folders · organize movies and TV shows for Plex, Jellyfin, and Emby")
                             .weak(),
                     );
                 });
@@ -2133,6 +2133,8 @@ impl App {
                         self.counts.renamed,
                         n - self.counts.rename_only
                     )
+                } else if current && self.counts.already_sorted > 0 {
+                    "Already organized, nothing to change".to_string()
                 } else {
                     "✔ Apply".to_string()
                 };
@@ -2148,6 +2150,8 @@ impl App {
                     r.on_disabled_hover_text("Fix the rule errors first")
                 } else if kind == Some(JobKind::Preview) {
                     r.on_disabled_hover_text("Preview is still updating…")
+                } else if current && n == 0 && self.counts.already_sorted > 0 {
+                    r.on_disabled_hover_text("Already organized, nothing to change")
                 } else {
                     r.on_disabled_hover_text("Nothing to do (or the preview is not up to date)")
                 };

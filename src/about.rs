@@ -17,7 +17,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Visible name of the movies / TV tab (3.0.7; was "Plex Media").
 pub const MOVIES_TV_TAB: &str = "Movies & TV";
 /// One-line description (About, version resource Comments).
-pub const DESCRIPTION: &str = "Rename and sort files into date folders, and organize movies and TV shows for Plex";
+pub const DESCRIPTION: &str =
+    "Rename and sort files into date folders, and organize movies and TV shows for Plex, Jellyfin, and Emby";
 /// Short distribution note (docs / tests); Help > About uses a shorter line.
 pub const DISTRIBUTION_NOTE: &str = "Portable zip or installer. The portable copy keeps Organimizer.ini \
 next to the exe; an installed copy keeps it in %APPDATA%\\PrimeCrew Software\\Organimizer. The exe \

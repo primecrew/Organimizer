@@ -21,12 +21,12 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 
 ## Opening this guide from the app
 
-**Help › User Guide** (or **F1**) opens this guide. The installer and the portable zip include a copy in the `docs` folder next to the program, so it works offline. Without that copy, the app opens the [online guide on GitHub](https://github.com/primecrew/organimizer/blob/v3-organimizer/docs/v3/USER-GUIDE.md).
+**Help › User Guide** (or **F1**) opens this guide. The installer and the portable zip include a copy in the `docs` folder next to the program, so it works offline. Without that copy, the app opens the [online guide on GitHub](https://github.com/primecrew/Organimizer/blob/v3-organimizer/docs/v3/USER-GUIDE.md).
 
 **Help › Movies & TV naming…** opens the [Movies & TV](movies-and-tv.md) chapter. The TMDB link in Options opens [Getting a TMDB API key](lookup.md#getting-a-tmdb-api-key).
 
 ![The Help menu open, with User Guide (F1) at the top, then Movies & TV naming, and About Organimizer.](images/help-menu.png)
 
-An [online copy of this user guide](https://github.com/primecrew/organimizer/blob/v3-organimizer/docs/v3/USER-GUIDE.md) is also on GitHub, if you want to read it in a browser without the app.
+An [online copy of this user guide](https://github.com/primecrew/Organimizer/blob/v3-organimizer/docs/v3/USER-GUIDE.md) is also on GitHub, if you want to read it in a browser without the app.
 
 Next: [Getting started](getting-started.md)
