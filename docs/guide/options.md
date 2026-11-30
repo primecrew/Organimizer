@@ -10,7 +10,11 @@
 
 ### Appearance
 
-Theme: **Dark**, **Light**, or **Follow system** (the Windows app color setting), and the text size. The Light / Dark button in the top-right corner of the main window is a quick switch. **Reset window layout** restores the default window size and position, column widths and open or collapsed sections.
+Theme: **Dark**, **Light**, or **Follow system** (the Windows app color setting), and the text size. The Light / Dark button in the top-right corner of the main window is a quick switch.
+
+**Remember window position and layout** (on by default) brings back, at the next start, the window's position, size and maximized state, the height of the Organize steps panel, the width of the Movies & TV side editor, the preview column widths on every tab, which sections were open, and the last tab you were on. These are stored in the `[Window]` section of `Organimizer.ini`, next to the program (or in the settings folder for an installed copy) — not in the registry or a hidden AppData file of their own — and are written on exit and about 1.5 seconds after a change. A window that would open off-screen (for example on a monitor that is no longer connected) or too small opens centered at the default size; a window that is partly off the screen, or bigger than it, is moved or shrunk onto a connected monitor.
+
+Turning the option off stops saving and clears the saved layout; theme and text size are still kept. **Reset window layout** puts the window back to the default size, centered on its screen, and the panels, column widths and sections back to their defaults, immediately.
 
 The screenshots in this guide were taken in **Dark** theme.
 

@@ -1,4 +1,4 @@
-# Organimizer 3.1.1
+# Organimizer 3.1.2
 
 By PrimeCrew Software. Formerly **PhotoSorter** (2.x; the last PhotoSorter
 release is [v2.0.5](https://github.com/primecrew/Organimizer/releases/tag/v2.0.5)).
@@ -159,9 +159,14 @@ editor) live in Tools > Options since 2.0.2 to keep the main window short.
 Since 2.0.3 the window remembers its position, size, maximized state, the
 height of the top panel, the preview column widths and which sections are
 collapsed (`[Window]` in `Organimizer.ini`; saved on exit and ~1.5 s after a
-change, clamped on restore so it is never off-screen or tiny). Tools >
-Options > Appearance has Dark / Light / Follow system, text size and "Reset
-window layout"; the ☀/🌙 icon in the top bar stays as a quick toggle.
+change, clamped on restore so it is never off-screen or tiny). 3.1.2 adds
+**Remember window position and layout** in Options (on by default, including
+for older INI files), the Movies & TV side-editor width, preview columns on
+every tab, and the last active tab. Turning the option off stops saving and
+clears the saved layout (theme and text size stay). Tools >
+Options > Appearance has Dark / Light / Follow system, text size, the
+remember checkbox and "Reset window layout"; the ☀/🌙 icon in the top bar
+stays as a quick toggle.
 Folder templates may contain `{/}` to make nested folders such as
 `{YYYY}{/}{MM} {MMMM}` → `2024\03 March`; each level is sanitised on its own
 and every created level is recorded in the undo log.
@@ -260,7 +265,7 @@ THIRD-PARTY-NOTICES.txt from `cargo metadata`.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.1.0, 3.1.1.
+See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.1.0, 3.1.1, 3.1.2.
 
 ## License
 

@@ -1198,13 +1198,24 @@ impl App {
         self.plex_action_bar(ui, ctx);
         self.plex_setup(ui, ctx);
         if self.plex.selected.is_some() && !self.plex.rows.is_empty() {
-            egui::Panel::right("plex-editor")
+            let min_w = self.s.font_size * 16.0;
+            let default_w = self.s.layout.plex_editor_width.unwrap_or(self.s.font_size * 22.0);
+            let r = egui::Panel::right(("plex-editor", self.layout_gen))
                 .resizable(true)
-                .default_size(self.s.font_size * 22.0)
-                .min_size(self.s.font_size * 16.0)
+                .default_size(default_w)
+                .min_size(min_w)
                 .show(ui, |ui| {
                     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.plex_editor(ui, ctx));
                 });
+            let w = r.response.rect.width();
+            if self.s.remember_layout && w.is_finite() && w >= min_w {
+                let rounded = w.round();
+                if self.s.layout.plex_editor_width != Some(rounded)
+                    && (self.s.layout.plex_editor_width.is_some() || (w - default_w).abs() > 2.0)
+                {
+                    self.s.layout.plex_editor_width = Some(rounded);
+                }
+            }
         }
         egui::CentralPanel::default_margins().show(ui, |ui| {
             self.lookup_strip(ui, ctx);
@@ -1576,23 +1587,33 @@ impl App {
         let mut click: Option<usize> = None;
         let mut toggle: Option<usize> = None;
         let dest = self.plex_dest();
+        let saved = self.s.layout.plex_columns.clone();
+        let w = |i: usize, d: f32| saved.get(i).copied().filter(|_| saved.len() == 4).unwrap_or(d);
+        let mut lefts = [0.0f32; 5];
         TableBuilder::new(ui)
-            .id_salt("plex-table")
+            .id_salt(("plex-table", self.layout_gen))
             .striped(true)
             .resizable(true)
             .cell_layout(Layout::left_to_right(Align::Center))
             .column(Column::exact(28.0))
-            .column(Column::initial(fs * 5.0).at_least(50.0).clip(true))
-            .column(Column::initial(fs * 6.5).at_least(60.0).clip(true))
-            .column(Column::initial(fs * 20.0).at_least(80.0).clip(true))
-            .column(Column::initial(fs * 26.0).at_least(80.0).clip(true))
+            .column(Column::initial(w(0, fs * 5.0)).at_least(50.0).clip(true))
+            .column(Column::initial(w(1, fs * 6.5)).at_least(60.0).clip(true))
+            .column(Column::initial(w(2, fs * 20.0)).at_least(80.0).clip(true))
+            .column(Column::initial(w(3, fs * 26.0)).at_least(80.0).clip(true))
             .column(Column::remainder().at_least(60.0).clip(true))
             .header(row_h + 4.0, |mut h| {
                 let new_col = if self.plex.scanned_mode == PlexMode::RenameOnly { "New name" } else { "New location" };
-                for t in ["", "Match", "Type", "Current file", new_col, "Why"] {
-                    h.col(|ui| {
-                        ui.label(RichText::new(t).strong());
-                    });
+                h.col(|ui| {
+                    ui.label(RichText::new("").strong());
+                });
+                for (i, title) in ["Match", "Type", "Current file", new_col, "Why"].into_iter().enumerate() {
+                    lefts[i] = h
+                        .col(|ui| {
+                            ui.label(RichText::new(title).strong());
+                        })
+                        .1
+                        .rect
+                        .left();
                 }
             })
             .body(|body| {
@@ -1679,6 +1700,11 @@ impl App {
                     });
                 });
             });
+        if let Some(v) = organimizer::window_state::widths_from_lefts(&lefts, ui.spacing().item_spacing.x) {
+            if v != self.s.layout.plex_columns {
+                self.s.layout.plex_columns = v;
+            }
+        }
         if let Some(i) = toggle {
             let r = &mut self.plex.rows[i];
             r.include = !r.include;

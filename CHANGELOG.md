@@ -4,6 +4,20 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.1.2 – Remember window position and layout (branch `v3-organimizer`, not released yet)
+- **Remember window position and layout** (Tools › Options › Appearance, on
+  by default, including for older INI files) saves and restores the window's
+  position, size and maximized state, the Organize setup-panel height, the
+  Movies & TV side-editor width, preview column widths on every tab, which
+  sections are open, and the last active tab. Saved in `[Window]` of the
+  portable `Organimizer.ini` (on exit and about 1.5 seconds after a change),
+  never in AppData or the registry. A window that would open off-screen or
+  too small is centered at the default size; a window partly off the screen,
+  or bigger than it, is moved or shrunk onto a connected monitor.
+- **Reset window layout** still puts the window back to the defaults
+  immediately. Turning the option off stops saving and clears the saved
+  layout (theme and text size are kept).
+
 ## 3.1.1 – Game Screenshots templates and catalog (branch `v3-organimizer`, not released yet)
 - The Game Screenshots tab has user-editable **filename** and **folder**
   templates, using the same token style as Organize folder names (`{YYYY}`,

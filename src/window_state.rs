@@ -36,6 +36,12 @@ pub struct WindowLayout {
     pub output_more_open: bool,
     /// Raw template field shown under the folder name builder.
     pub folder_advanced: bool,
+    /// Width of the Movies & TV side editor; None = automatic.
+    pub plex_editor_width: Option<f32>,
+    /// Movies & TV preview column widths; empty = defaults.
+    pub plex_columns: Vec<f32>,
+    /// Game Screenshots preview column widths; empty = defaults.
+    pub games_columns: Vec<f32>,
 }
 
 impl Default for WindowLayout {
@@ -52,6 +58,9 @@ impl Default for WindowLayout {
             output_open: true,
             output_more_open: false,
             folder_advanced: false,
+            plex_editor_width: None,
+            plex_columns: Vec::new(),
+            games_columns: Vec::new(),
         }
     }
 }
@@ -77,6 +86,16 @@ pub fn parse_widths(s: &str) -> Vec<f32> {
 /// Widths for the INI, rounded to whole pixels.
 pub fn format_widths(v: &[f32]) -> String {
     v.iter().map(|w| format!("{}", w.round())).collect::<Vec<_>>().join(", ")
+}
+
+/// Widths of resizable table columns from the left edges of their header
+/// cells (spacing subtracted). None if a width is unusable.
+pub fn widths_from_lefts(lefts: &[f32], spacing: f32) -> Option<Vec<f32>> {
+    if lefts.len() < 2 {
+        return None;
+    }
+    let v: Vec<f32> = lefts.windows(2).map(|w| (w[1] - w[0] - spacing).round()).collect();
+    if v.iter().all(|w| *w >= 20.0) { Some(v) } else { None }
 }
 
 /// Area of a monitor that windows may use (work area, logical pixels).
@@ -170,6 +189,23 @@ pub fn restore_placement(
     }
 }
 
+/// Start-up placement. When `remember` is false ("Remember window position
+/// and layout" is off), the defaults are used and any saved geometry is
+/// ignored.
+pub fn startup_placement(
+    remember: bool,
+    pos: Option<[f32; 2]>,
+    size: [f32; 2],
+    maximized: bool,
+    monitors: &[MonitorRect],
+) -> Placement {
+    if remember {
+        restore_placement(pos, size, maximized, monitors)
+    } else {
+        restore_placement(None, DEFAULT_SIZE, false, monitors)
+    }
+}
+
 /// Remembered (position, size); None = keep the previous value.
 pub type Remembered = (Option<[f32; 2]>, Option<[f32; 2]>);
 
@@ -214,6 +250,9 @@ mod tests {
         assert_eq!(parse_num(" -300 ", -1e5, 1e5), Some(-300.0));
         assert_eq!(parse_num("inf", -1e5, 1e5), None);
         assert_eq!(parse_num("", 0.0, 1.0), None);
+        assert_eq!(widths_from_lefts(&[10.0, 130.4, 260.6], 0.0), Some(vec![120.0, 130.0]));
+        assert_eq!(widths_from_lefts(&[0.0, 10.0], 0.0), None); // below 20
+        assert_eq!(widths_from_lefts(&[0.0], 0.0), None);
     }
 
     #[test]
@@ -256,6 +295,21 @@ mod tests {
     }
 
     #[test]
+    fn startup_placement_honours_remember_flag_and_clamps() {
+        let saved = startup_placement(true, Some([100.0, 80.0]), [1300.0, 850.0], true, &[FHD]);
+        assert_eq!(saved, restore_placement(Some([100.0, 80.0]), [1300.0, 850.0], true, &[FHD]));
+        // off: ignore the saved place / size / maximized, use the defaults
+        let off = startup_placement(false, Some([100.0, 80.0]), [1300.0, 850.0], true, &[FHD]);
+        assert_eq!(off, Placement { pos: None, size: DEFAULT_SIZE, maximized: false });
+        // off still clamps the default size onto a small monitor
+        let small = MonitorRect { x: 0.0, y: 0.0, w: 1280.0, h: 680.0 };
+        let p = startup_placement(false, Some([2500.0, 100.0]), [2400.0, 1400.0], true, &[small]);
+        assert_eq!((p.pos, p.size, p.maximized), (None, [1264.0, 620.0], false));
+        // on: unplugged monitor still drops the position (existing clamp)
+        let p = startup_placement(true, Some([2500.0, 100.0]), [1200.0, 800.0], false, &[FHD]);
+        assert_eq!(p.pos, None);
+    }
+
     fn remember_skips_minimized_and_maximized_rects() {
         assert_eq!(remember(Some([-32000.0, -32000.0]), Some([160.0, 28.0]), false, true), None);
         assert_eq!(remember(Some([0.0, 0.0]), Some([1920.0, 1000.0]), true, false), Some((None, None)));

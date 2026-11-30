@@ -9,9 +9,11 @@ fn main() -> eframe::Result {
     let loaded = organimizer::settings::load_or_import(ini, &legacy);
     let s = &loaded.settings;
     // Remembered position / size / maximized, clamped to the monitors that
-    // exist now (off-screen or tiny -> default size, centered).
+    // exist now (off-screen or tiny -> default size, centered). Off when
+    // "Remember window position and layout" is unticked.
     let saved_pos = s.layout.x.zip(s.layout.y).map(|(x, y)| [x, y]);
-    let place = organimizer::window_state::restore_placement(
+    let place = organimizer::window_state::startup_placement(
+        s.remember_layout,
         saved_pos,
         [s.window_width, s.window_height],
         s.layout.maximized,

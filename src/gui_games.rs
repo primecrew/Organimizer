@@ -1059,39 +1059,42 @@ impl App {
         let mut toggles: Vec<(usize, bool)> = Vec::new();
         let mut name_edits: Vec<(u32, String)> = Vec::new();
         let rename_only = self.s.games.rename_only;
+        let saved = self.s.layout.games_columns.clone();
+        let w = |i: usize, d: f32| saved.get(i).copied().filter(|_| saved.len() == 5).unwrap_or(d);
+        let mut lefts = [0.0f32; 6];
         egui_extras::TableBuilder::new(ui)
+            .id_salt(("games-table", self.layout_gen))
             .striped(true)
             .resizable(true)
             .cell_layout(Layout::left_to_right(Align::Center))
             .column(egui_extras::Column::exact(28.0))
-            .column(egui_extras::Column::initial(70.0).at_least(50.0))
-            .column(egui_extras::Column::remainder().at_least(120.0))
-            .column(egui_extras::Column::remainder().at_least(140.0))
-            .column(egui_extras::Column::initial(200.0).at_least(120.0))
-            .column(egui_extras::Column::initial(80.0).at_least(50.0))
-            .column(egui_extras::Column::remainder().at_least(80.0))
+            .column(egui_extras::Column::initial(w(0, 70.0)).at_least(50.0))
+            .column(egui_extras::Column::initial(w(1, 200.0)).at_least(120.0).clip(true))
+            .column(egui_extras::Column::initial(w(2, 220.0)).at_least(140.0).clip(true))
+            .column(egui_extras::Column::initial(w(3, 200.0)).at_least(120.0).clip(true))
+            .column(egui_extras::Column::initial(w(4, 80.0)).at_least(50.0))
+            .column(egui_extras::Column::remainder().at_least(80.0).clip(true))
             .header(row_h, |mut h| {
                 h.col(|ui| {
                     ui.label("");
                 });
-                h.col(|ui| {
-                    ui.label(RichText::new("Sure?").strong());
-                });
-                h.col(|ui| {
-                    ui.label(RichText::new("Current file").strong());
-                });
-                h.col(|ui| {
-                    ui.label(RichText::new(if rename_only { "New name" } else { "New location" }).strong());
-                });
-                h.col(|ui| {
-                    ui.label(RichText::new("Game").strong());
-                });
-                h.col(|ui| {
-                    ui.label(RichText::new("App ID").strong());
-                });
-                h.col(|ui| {
-                    ui.label(RichText::new("Notes").strong());
-                });
+                let titles = [
+                    "Sure?",
+                    "Current file",
+                    if rename_only { "New name" } else { "New location" },
+                    "Game",
+                    "App ID",
+                    "Notes",
+                ];
+                for (i, title) in titles.into_iter().enumerate() {
+                    lefts[i] = h
+                        .col(|ui| {
+                            ui.label(RichText::new(title).strong());
+                        })
+                        .1
+                        .rect
+                        .left();
+                }
             })
             .body(|body| {
                 body.rows(row_h, view.len(), |mut row| {
@@ -1167,6 +1170,11 @@ impl App {
                     });
                 });
             });
+        if let Some(v) = organimizer::window_state::widths_from_lefts(&lefts, ui.spacing().item_spacing.x) {
+            if v != self.s.layout.games_columns {
+                self.s.layout.games_columns = v;
+            }
+        }
         for (i, inc) in toggles {
             if let Some(r) = self.games.rows.get_mut(i) {
                 r.include = inc;

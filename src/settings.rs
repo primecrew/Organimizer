@@ -197,6 +197,10 @@ pub struct Settings {
     /// Window position, maximized state, panel height, column widths and
     /// open/closed sections (`[Window]`, since 2.0.3).
     pub layout: WindowLayout,
+    /// Remember window position and layout (3.1.2; on by default, including
+    /// for older INI files that have no key). When off, layout is neither
+    /// saved nor restored; theme and text size are still kept.
+    pub remember_layout: bool,
     /// Which files the Organize tab picks up (3.0; default = 2.x behavior).
     pub file_types: TypeGroup,
     /// Extensions for the "Custom list" type group.
@@ -241,6 +245,7 @@ impl Default for Settings {
             window_width: crate::window_state::DEFAULT_SIZE[0],
             window_height: crate::window_state::DEFAULT_SIZE[1],
             layout: WindowLayout::default(),
+            remember_layout: true,
             file_types: TypeGroup::Media,
             custom_extensions: String::new(),
             blacklist: Blacklist::default(),
@@ -524,6 +529,9 @@ impl Settings {
         l.output_open = flag("open_output", l.output_open);
         l.output_more_open = flag("open_output_more", l.output_more_open);
         l.folder_advanced = flag("folder_advanced", l.folder_advanced);
+        l.plex_editor_width = get("window", "plex_editor_width").and_then(|v| parse_num(v, 40.0, 5000.0));
+        l.plex_columns = get("window", "plex_columns").map(parse_widths).unwrap_or_default();
+        l.games_columns = get("window", "games_columns").map(parse_widths).unwrap_or_default();
 
         // 3.0 sections (missing in 2.x files: defaults)
         if let Some(g) = get("general", "file_types").and_then(TypeGroup::from_key) {
@@ -646,6 +654,16 @@ impl Settings {
         g.recent = recent_from(d.get("games"));
         if let Some(v) = get("window", "mode").filter(|v| matches!(*v, "organize" | "plex" | "games")) {
             s.mode = v.to_string();
+        }
+        // Missing key (2.x / 3.1.1 files) = on, matching Encode FFS.
+        s.remember_layout = get("window", "remember_layout").and_then(parse_bool).unwrap_or(true);
+        if !s.remember_layout {
+            // Stale geometry in the file is ignored so turning the option
+            // back on starts from the defaults, not a leftover place.
+            s.window_width = crate::window_state::DEFAULT_SIZE[0];
+            s.window_height = crate::window_state::DEFAULT_SIZE[1];
+            s.layout = WindowLayout::default();
+            s.mode = "organize".into();
         }
         if let Some(v) = get("updates", "check_for_updates").and_then(parse_bool) {
             s.check_for_updates = v;
@@ -794,10 +812,31 @@ impl Settings {
     }
 
     /// Render the fully commented INI file.
+    /// Geometry and arrangement written to the INI. When remember_layout is
+    /// off, this is the default layout so a previous place is not kept.
+    fn layout_for_ini(&self) -> (f32, f32, WindowLayout, &'static str) {
+        if self.remember_layout {
+            let mode = match self.mode.as_str() {
+                "plex" => "plex",
+                "games" => "games",
+                _ => "organize",
+            };
+            (self.window_width, self.window_height, self.layout.clone(), mode)
+        } else {
+            (
+                crate::window_state::DEFAULT_SIZE[0],
+                crate::window_state::DEFAULT_SIZE[1],
+                WindowLayout::default(),
+                "organize",
+            )
+        }
+    }
+
     pub fn to_ini(&self) -> String {
         let order: Vec<&str> = self.date.auto_order.iter().map(|k| k.key()).collect();
         let theme = self.theme.key();
-        let l = &self.layout;
+        let (window_width, window_height, layout, mode) = self.layout_for_ini();
+        let l = &layout;
         let opt = |v: Option<f32>| v.map(|v| format!("{}", v.round())).unwrap_or_default();
         let amb = match self.date.order {
             DateOrder::Us => "us",
@@ -972,6 +1011,16 @@ theme = {theme}
 ; Base font size in points. Allowed: 10 - 28. Default: 15
 font_size = {font_size}
 
+; Remember window position and layout (Tools > Options). When on (the
+; default), the position, size, maximized state, panel sizes, column
+; widths, open sections and last tab are saved on exit and about 1.5
+; seconds after a change, and restored at the next start. A window that
+; would open off-screen or too small is centered at the default size.
+; When off, those values are not saved or restored (theme and text size
+; are still kept) and any previously saved layout is cleared.
+; Allowed: true / false. Default: true
+remember_layout = {remember_layout}
+
 ; Window size in logical pixels, remembered on exit.
 ; Allowed: width 640 - 10000, height 420 - 10000. Default: 1280 x 900
 width = {w}
@@ -1011,8 +1060,20 @@ open_output_more = {output_more_open}
 ; Show the raw folder name template ("Advanced"). Default: false
 folder_advanced = {folder_advanced}
 
+; Width of the Movies & TV side editor, in pixels.
+; Empty = automatic. Allowed: 40 - 5000. Default: empty
+plex_editor_width = {plex_editor_w}
+
+; Movies & TV preview column widths (Match, Type, Current file, New
+; location / New name). Empty or invalid = default widths. Default: empty
+plex_columns = {plex_cols}
+; Game Screenshots preview column widths (Sure?, Current file, New
+; location / New name, Game, App ID). Empty or invalid = default widths.
+; Default: empty
+games_columns = {games_cols}
+
 ; Tools > Options > "Reset window layout" (or deleting the keys above)
-; restores the default window size, position and layout.
+; restores the default window size, position and layout immediately.
 
 ; Last tab: organize / plex / games. Default: organize
 mode = {mode}
@@ -1153,8 +1214,9 @@ folder_template = {games_folder_template}
             presets = self.presets.iter().map(preset_ini).collect::<String>(),
             theme = theme,
             font_size = self.font_size.round(),
-            w = self.window_width.round(),
-            h = self.window_height.round(),
+            remember_layout = self.remember_layout,
+            w = window_width.round(),
+            h = window_height.round(),
             x = if l.y.is_some() { opt(l.x) } else { String::new() },
             y = if l.x.is_some() { opt(l.y) } else { String::new() },
             maximized = l.maximized,
@@ -1166,13 +1228,12 @@ folder_template = {games_folder_template}
             output_open = l.output_open,
             output_more_open = l.output_more_open,
             folder_advanced = l.folder_advanced,
+            plex_editor_w = opt(l.plex_editor_width),
+            plex_cols = format_widths(&l.plex_columns),
+            games_cols = format_widths(&l.games_columns),
             file_types = self.file_types.key(),
             custom_extensions = one(&self.custom_extensions),
-            mode = match self.mode.as_str() {
-                "plex" => "plex",
-                "games" => "games",
-                _ => "organize",
-            },
+            mode = mode,
             blacklist_custom = self.blacklist_custom,
             blacklist = if self.blacklist_custom {
                 self.blacklist
@@ -1971,6 +2032,10 @@ mod tests {
                         | "open_output"
                         | "open_output_more"
                         | "folder_advanced"
+                        | "remember_layout"
+                        | "plex_editor_width"
+                        | "plex_columns"
+                        | "games_columns"
                 )
             })
             .map(|l| format!("{l}\n"))
@@ -1978,6 +2043,7 @@ mod tests {
         let s = Settings::from_ini(&old);
         assert_eq!(s.layout, WindowLayout::default());
         assert_eq!(s.theme, Theme::Light);
+        assert!(s.remember_layout, "older files: Remember window layout on");
 
         let mut s = Settings::default();
         s.theme = Theme::System;
@@ -1995,13 +2061,21 @@ mod tests {
             output_open: false,
             output_more_open: true,
             folder_advanced: true,
+            plex_editor_width: Some(360.0),
+            plex_columns: vec![80.0, 90.0, 240.0, 300.0],
+            games_columns: vec![70.0, 200.0, 220.0, 180.0, 80.0],
         };
         let text = s.to_ini();
         assert!(text.contains("theme = system\r\n"));
         assert!(text.contains("files_columns = 150, 222, 90, 140, 100, 95\r\n"));
+        assert!(text.contains("remember_layout = true\r\n"));
+        assert!(text.contains("plex_editor_width = 360\r\n"));
+        assert!(text.contains("plex_columns = 80, 90, 240, 300\r\n"));
+        assert!(text.contains("games_columns = 70, 200, 220, 180, 80\r\n"));
         let back = Settings::from_ini(&text);
         assert_eq!(back.layout, s.layout);
         assert_eq!(back.theme, Theme::System);
+        assert!(back.remember_layout);
         assert_eq!((back.window_width, back.window_height), (1333.0, 777.0));
 
         // garbage and half-set values fall back to defaults
@@ -2019,6 +2093,51 @@ mod tests {
         // an INI written by 2.0.3 still parses in the 2.0.2 reader's style
         // (theme = system is unknown there and simply falls back to dark)
         assert!(Settings::default().to_ini().contains("\r\n[Window]\r\n"));
+        assert!(Settings::default().remember_layout);
+    }
+
+    #[test]
+    fn remember_layout_off_clears_and_ignores_saved_geometry() {
+        // Turning the option off must not keep a previous place in the INI
+        // (Encode FFS deletes the layout file; we write the defaults).
+        let mut s = Settings::default();
+        s.remember_layout = false;
+        s.theme = Theme::Light;
+        s.font_size = 18.0;
+        s.window_width = 1600.0;
+        s.window_height = 900.0;
+        s.mode = "plex".into();
+        s.layout.x = Some(50.0);
+        s.layout.y = Some(60.0);
+        s.layout.maximized = true;
+        s.layout.setup_height = Some(200.0);
+        s.layout.files_columns = vec![120.0, 200.0];
+        s.layout.plex_editor_width = Some(400.0);
+        let text = s.to_ini();
+        assert!(text.contains("remember_layout = false\r\n"));
+        assert!(text.contains("theme = light\r\n"));
+        assert!(text.contains("font_size = 18\r\n"));
+        assert!(text.contains("width = 1280\r\n"));
+        assert!(text.contains("height = 900\r\n"));
+        assert!(text.contains("maximized = false\r\n"));
+        assert!(text.contains("mode = organize\r\n"));
+        assert!(text.contains("x = \r\n"));
+        let back = Settings::from_ini(&text);
+        assert!(!back.remember_layout);
+        assert_eq!(back.theme, Theme::Light);
+        assert_eq!(back.font_size, 18.0);
+        assert_eq!(back.layout, WindowLayout::default());
+        assert_eq!((back.window_width, back.window_height), (1280.0, 900.0));
+        assert_eq!(back.mode, "organize");
+
+        // Stale keys in a hand-edited INI are ignored when the option is off.
+        let stale = "[Window]\ntheme = light\nremember_layout = false\nx = 100\ny = 80\nwidth = 1600\nheight = 900\nmaximized = true\nmode = games\nsetup_panel_height = 200\nplex_editor_width = 400\n";
+        let b = Settings::from_ini(stale);
+        assert!(!b.remember_layout);
+        assert_eq!(b.theme, Theme::Light);
+        assert_eq!(b.layout, WindowLayout::default());
+        assert_eq!((b.window_width, b.window_height), (1280.0, 900.0));
+        assert_eq!(b.mode, "organize");
     }
 
     #[test]

@@ -496,14 +496,20 @@ impl App {
 
     /// Everything window-related that is saved automatically.
     fn layout_snapshot(&self) -> String {
-        format!(
-            "{:?}|{}|{}|{}|{:?}",
-            self.s.theme,
-            self.s.font_size,
-            self.s.window_width.round(),
-            self.s.window_height.round(),
-            self.s.layout
-        )
+        if self.s.remember_layout {
+            format!(
+                "on|{:?}|{}|{}|{}|{}|{:?}",
+                self.s.theme,
+                self.s.font_size,
+                self.s.window_width.round(),
+                self.s.window_height.round(),
+                self.s.mode,
+                self.s.layout
+            )
+        } else {
+            // Layout changes are not persisted; theme and text size still are.
+            format!("off|{:?}|{}", self.s.theme, self.s.font_size)
+        }
     }
 
     /// Save window / layout / theme changes at most once they have been
@@ -527,8 +533,12 @@ impl App {
     }
 
     /// Track the native window (position, size, maximized). Ignored for the
-    /// first second, while the OS is still placing / maximizing the window.
+    /// first second, while the OS is still placing / maximizing the window,
+    /// and when "Remember window position and layout" is off.
     fn track_window(&mut self, ctx: &egui::Context) {
+        if !self.s.remember_layout {
+            return;
+        }
         if self.started.elapsed() < Duration::from_secs(1) {
             ctx.request_repaint_after(Duration::from_millis(1100));
             return;
@@ -3635,6 +3645,7 @@ impl App {
         let mut reset_layout = false;
         let mut theme = self.s.theme;
         let mut font_size = self.s.font_size;
+        let mut remember_layout = self.s.remember_layout;
         let fs = self.s.font_size;
         let modal = egui::Modal::new(egui::Id::unique("organimizer-options")).show(ctx, |ui| {
             ui.set_width((fs * 40.0).min(ctx.content_rect().width() - 60.0));
@@ -3657,12 +3668,18 @@ impl App {
                         ui.label("Text size");
                         ui.add(egui::Slider::new(&mut font_size, 10.0..=28.0).step_by(1.0).suffix(" pt"));
                     });
+                    ui.checkbox(&mut remember_layout, "Remember window position and layout").on_hover_text(
+                        "On (the default): the window's position, size, maximized state, panel sizes, column widths, \
+                         open sections and last tab are saved (shortly after a change and on exit) and restored at \
+                         the next start. A window that would be off-screen or too small opens centered at the default \
+                         size instead. Turning this off stops saving and clears the saved layout.",
+                    );
                     ui.horizontal(|ui| {
                         if ui
                             .button("Reset window layout")
                             .on_hover_text(
-                                "Default window size, centered, not maximized; default panel height, column widths \
-                                 and expanded sections",
+                                "Puts the window back to the default size, centered on its screen, and the panels, \
+                                 column widths and sections back to their defaults. Applies immediately.",
                             )
                             .clicked()
                         {
@@ -3857,8 +3874,16 @@ impl App {
         // appearance is live (not part of the Save / Close draft)
         self.s.theme = theme;
         self.s.font_size = font_size.round().clamp(10.0, 28.0);
+        let remember_changed = self.s.remember_layout != remember_layout;
+        self.s.remember_layout = remember_layout;
         if reset_layout {
             self.reset_layout(ctx);
+        }
+        if remember_changed {
+            if !self.s.remember_layout {
+                self.status = "Remember window position and layout is off: the saved layout was cleared.".into();
+            }
+            self.save_settings();
         }
         if open_lookup_guide {
             self.open_guide_page("lookup");
