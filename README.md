@@ -26,9 +26,9 @@ Everything is shown in a preview first, nothing is ever overwritten or
 deleted, and the last run can be undone.
 
 > **Branch note:** Development continues on `v3-organimizer`. As of 3.0.9,
-> `master` matches that branch through 3.0.9. Official 3.1.0 and 3.1.1 builds
-> are on `v3-organimizer` only (no tag or GitHub release; the latest GitHub
-> release remains 3.0.9).
+> `master` matches that branch through 3.0.9. Official 3.1.0, 3.1.1 and 3.1.2
+> builds are on `v3-organimizer` only (no tag or GitHub release; the latest
+> GitHub release remains 3.0.9).
 >
 > **User guide:** [docs/guide/README.md](docs/guide/README.md)
 
@@ -106,7 +106,7 @@ files, the old "PrimeCrew Organimizer" shortcut and a duplicate Add/Remove
 entry). Both contain README.txt, the offline user guide in `docs\`, LICENSE, COPYRIGHT and
 THIRD-PARTY-NOTICES.txt.
 
-End-user docs: `dist/v3.1.1/README.txt` (shipped as `README.txt` with a 3.1.1 build) and the packaged
+End-user docs: `dist/v3.1.2/README.txt` (shipped as `README.txt` with a 3.1.2 build) and the packaged
 HTML guide built from `docs/guide/` (shipped as `docs\index.html` next to the exe),
 together with `LICENSE`, `COPYRIGHT` and `dist/v3.1.0/THIRD-PARTY-NOTICES.txt` (generated at release; older copies are no longer kept in the tree); older versions' README.txt under `dist/v2.*` and `dist/v3.*`,
 v1 docs: `dist/README.txt`. Version history: [CHANGELOG.md](CHANGELOG.md).
