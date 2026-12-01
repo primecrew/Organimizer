@@ -13,7 +13,7 @@
 //! Folder Blacklist, open the settings / undo-log folder), Help.
 //!
 //! 3.0: top-level tabs, Organize (the 2.x pipeline) and Movies & TV
-//! (see `gui_v3.rs`); 3.1.0 adds Game Screenshots (`gui_games.rs`).
+//! (see `gui_v3.rs`); 3.1.0 adds Game Screenshots (`gui_games.rs`); 3.1.3 adds Quick rename (`gui_quick.rs`).
 
 #[path = "gui_v3.rs"]
 mod v3;
@@ -22,6 +22,8 @@ mod v3;
 mod games;
 #[path = "gui_lookup.rs"]
 mod lookup_ui;
+#[path = "gui_quick.rs"]
+mod quick;
 use v3::Mode;
 
 use std::collections::BTreeMap;
@@ -332,6 +334,7 @@ pub struct App {
     mode: Mode,
     plex: v3::PlexState,
     games: games::GameState,
+    quick: quick::QuickState,
     lookup: lookup_ui::LookupState,
     blacklist_editor: Option<v3::BlacklistDraft>,
     favorites_editor: Option<v3::FavoritesDraft>,
@@ -424,10 +427,12 @@ impl App {
             mode: match s.mode.as_str() {
                 "plex" => Mode::Plex,
                 "games" => Mode::Games,
+                "quick" => Mode::Quick,
                 _ => Mode::Organize,
             },
             plex: v3::PlexState::default(),
             games: games::GameState::default(),
+            quick: quick::QuickState::default(),
             lookup: lookup_ui::LookupState::default(),
             blacklist_editor: None,
             favorites_editor: None,
@@ -625,6 +630,7 @@ impl App {
         match self.mode {
             Mode::Plex => return self.plex_undo_log(),
             Mode::Games => return self.games_undo_log(),
+            Mode::Quick => return self.quick_undo_log(),
             Mode::Organize => {}
         }
         let key = self.s.folder_trimmed().to_string();
@@ -1624,12 +1630,16 @@ impl eframe::App for App {
         self.poll_worker();
         self.plex_poll();
         self.games_poll(&ctx);
+        self.quick_poll(&ctx);
         self.lookup_poll(&ctx);
         self.poll_update(&ctx);
         if self.mode == Mode::Organize {
             self.drive_live_preview(&ctx);
         }
-        if self.busy() || self.plex.busy() || self.games.busy() || self.update_rx.is_some() {
+        if self.mode == Mode::Quick {
+            self.quick_drive_preview(&ctx);
+        }
+        if self.busy() || self.plex.busy() || self.games.busy() || self.quick.busy() || self.update_rx.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
 
@@ -1643,6 +1653,7 @@ impl eframe::App for App {
         {
             match self.mode {
                 Mode::Organize => self.set_folder(p),
+                Mode::Quick => self.quick_set_source(p),
                 Mode::Plex => self.plex_set_source(p),
                 Mode::Games => self.games_set_source(p),
             }
@@ -1660,6 +1671,7 @@ impl eframe::App for App {
                 self.setup_panel(ui);
                 egui::CentralPanel::default_margins().show(ui, |ui| self.central(ui));
             }
+            Mode::Quick => self.quick_ui(ui, &ctx),
             Mode::Plex => self.plex_ui(ui, &ctx),
             Mode::Games => self.games_ui(ui, &ctx),
         }
@@ -1683,6 +1695,7 @@ impl eframe::App for App {
         self.confirm_dialogs(&ctx);
         self.plex_dialogs(&ctx);
         self.games_dialogs(&ctx);
+        self.quick_dialogs(&ctx);
         self.lookup_windows(&ctx);
         self.blacklist_window(&ctx);
         self.favorites_window(&ctx);
@@ -1760,7 +1773,10 @@ impl App {
     }
 
     fn locked(&self) -> bool {
-        matches!(self.busy_kind(), Some(JobKind::Apply | JobKind::Undo)) || self.plex.moving() || self.games.moving()
+        matches!(self.busy_kind(), Some(JobKind::Apply | JobKind::Undo))
+            || self.plex.moving()
+            || self.games.moving()
+            || self.quick.moving()
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
@@ -1946,6 +1962,14 @@ impl App {
                         self.open_guide_page("game-screenshots");
                     }
                     if ui
+                        .button("Quick rename…")
+                        .on_hover_text("Opens the user guide at the Quick rename chapter (prefix, template, media types)")
+                        .clicked()
+                    {
+                        ui.close();
+                        self.open_guide_page("quick-rename");
+                    }
+                    if ui
                         .button("Check for updates…")
                         .on_hover_text("Ask GitHub whether a newer Organimizer is available. Nothing is installed until you choose Update now.")
                         .clicked()
@@ -1972,6 +1996,10 @@ impl App {
                 self.games_browse();
                 return;
             }
+            Mode::Quick => {
+                self.quick_browse();
+                return;
+            }
             Mode::Organize => {}
         }
         let mut dlg = rfd::FileDialog::new().set_title("Choose a folder with photos / videos");
@@ -1991,6 +2019,7 @@ impl App {
                     self.plex.confirm = Some(v3::PlexConfirm::Undo { moves: l.moves.len(), started: l.started, log: p })
                 }
                 Mode::Games => self.games_request_undo(p, l.moves.len(), l.started),
+                Mode::Quick => self.quick_request_undo(p, l.moves.len(), l.started),
                 Mode::Organize => {
                     self.confirm = Some(Confirm::Undo { moves: l.moves.len(), started: l.started, log: p })
                 }
@@ -2199,6 +2228,7 @@ impl App {
             ui.horizontal(|ui| {
                 let plex = self.mode == Mode::Plex && self.plex.busy();
                 let games = self.mode == Mode::Games && self.games.busy();
+                let quick = self.mode == Mode::Quick && self.quick.busy();
                 if plex {
                     ui.add(egui::Spinner::new());
                     let (t, f) = &self.plex.progress;
@@ -2211,6 +2241,12 @@ impl App {
                     let (t, f) = &self.games.progress;
                     ui.add(egui::ProgressBar::new(*f).desired_width(220.0).show_percentage().animate(true));
                     let msg = if t.is_empty() { self.games.status.as_str() } else { t.as_str() };
+                    ui.add(egui::Label::new(msg).truncate());
+                } else if quick {
+                    ui.add(egui::Spinner::new());
+                    let (t, f) = &self.quick.progress;
+                    ui.add(egui::ProgressBar::new(*f).desired_width(220.0).show_percentage().animate(true));
+                    let msg = if t.is_empty() { self.quick.status.as_str() } else { t.as_str() };
                     ui.add(egui::Label::new(msg).truncate());
                 } else if self.busy() && self.mode == Mode::Organize {
                     ui.add(egui::Spinner::new());
@@ -2382,6 +2418,11 @@ impl App {
                 for (m, label, tip) in [
                     (Mode::Organize, "Organize", "Rename files with rules and sort them into date folders"),
                     (
+                        Mode::Quick,
+                        about::QUICK_RENAME_TAB,
+                        "Rename a mixed folder in place with a prefix and a date template",
+                    ),
+                    (
                         Mode::Plex,
                         about::MOVIES_TV_TAB,
                         "Analyze movies and TV episodes and name them the way Plex, Jellyfin, Emby and Kodi expect",
@@ -2401,6 +2442,7 @@ impl App {
                         self.s.mode = match m {
                             Mode::Plex => "plex".into(),
                             Mode::Games => "games".into(),
+                            Mode::Quick => "quick".into(),
                             Mode::Organize => "organize".into(),
                         };
                         self.status = match m {
@@ -2418,6 +2460,13 @@ impl App {
                                 )
                             }
                             Mode::Games => self.games.status.clone(),
+                            Mode::Quick if self.quick.status.is_empty() => {
+                                format!(
+                                    "{}: choose a folder, set a prefix and template; the preview updates live.",
+                                    about::QUICK_RENAME_TAB
+                                )
+                            }
+                            Mode::Quick => self.quick.status.clone(),
                             Mode::Organize => {
                                 "Organize: the preview updates live; nothing changes until you click Apply.".into()
                             }

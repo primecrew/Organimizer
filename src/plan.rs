@@ -77,7 +77,7 @@ pub struct PlanItem {
 }
 
 impl PlanItem {
-    fn new(source: PathBuf) -> Self {
+    pub(crate) fn new(source: PathBuf) -> Self {
         let current_dir = source.parent().map(Path::to_path_buf).unwrap_or_default();
         let new_name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         PlanItem {

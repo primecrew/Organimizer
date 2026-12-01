@@ -75,7 +75,7 @@ pub enum Token {
 }
 
 impl Token {
-    fn parse(name: &str) -> Option<Self> {
+    pub(crate) fn parse(name: &str) -> Option<Self> {
         Some(match name {
             "game" => Token::Game,
             "appid" => Token::AppId,

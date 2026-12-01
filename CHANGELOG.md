@@ -4,6 +4,29 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.1.3 – Quick rename (branch `v3-organimizer`, not released yet)
+- New **Quick rename** tab for a mixed folder of random-named photos, videos
+  and (optionally) audio. Type a free-form prefix (`My Crap From_`) and a
+  one-line template; files are renamed in place. The default template
+  `{YYYY}{MM}{DD} {n:3}` turns that prefix and a 30 July 2025 photo into
+  `My Crap From_20250730 001.jpg`. The Organize tab (rules, type picker,
+  date folders) is unchanged.
+- Template tokens match Game Screenshots where they overlap (`{YYYY}`,
+  `{MM}`, `{DD}`, `{HH}`, `{mm}`, `{ss}`, `{n}` / `{n:3}`), plus `{name}`
+  (original stem), `{type}` (photo / video / audio) and `{ext}`. The
+  original extension is kept if `{ext}` is omitted. `{n:3}` is a minimum
+  width and grows past 999. Illegal characters in the prefix are replaced
+  with `_` (`\ / : * ? " < > |` and control characters).
+- Dates use Auto order (filename, EXIF, modified, created); the preview
+  shows the source and when a fallback was used. Counter: one sequence
+  per folder (sorted by date then name) or restart each day.
+- Media type checkboxes: Images and Videos on, Audio off by default
+  (wav, mp3, flac, m4a, aac, ogg, opus, wma, aiff and similar). Non-media
+  files are never touched. The Organize custom extension list is unchanged.
+- Same safety as the other tabs: live preview, ` (n)` collision handling,
+  no overwrite, undo log, Keep original dates. Settings persist in
+  `[QuickRename]` in the portable INI.
+
 ## 3.1.2 – Remember window position and layout (branch `v3-organimizer`, not released yet)
 - **Remember window position and layout** (Tools › Options › Appearance, on
   by default, including for older INI files) saves and restores the window's

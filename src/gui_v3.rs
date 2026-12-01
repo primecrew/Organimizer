@@ -13,6 +13,7 @@ use std::collections::HashMap;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mode {
     Organize,
+    Quick,
     Plex,
     Games,
 }
@@ -269,6 +270,7 @@ impl App {
         }
         match self.mode {
             Mode::Organize => self.set_folder(&p),
+            Mode::Quick => self.quick_set_source(&p),
             Mode::Plex => {
                 self.s.plex.source = p.to_string_lossy().into_owned();
                 push_recent(&mut self.s.plex.recent, &self.s.plex.source);
@@ -283,6 +285,7 @@ impl App {
         ui.menu_button("Favorites", |ui| {
             let cur = match self.mode {
                 Mode::Organize => self.s.folder_trimmed().to_string(),
+                Mode::Quick => self.s.quick.source_trimmed().to_string(),
                 Mode::Plex => self.s.plex.source.trim().to_string(),
                 Mode::Games => self.s.games.source.trim().to_string(),
             };

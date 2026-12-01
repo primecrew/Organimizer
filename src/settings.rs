@@ -22,6 +22,7 @@ use crate::favorites::Favorites;
 use crate::filename_date::DateOrder;
 use crate::filetypes::TypeGroup;
 use crate::game_template::{DEFAULT_FILENAME_TEMPLATE, DEFAULT_FOLDER_TEMPLATE};
+use crate::quick_rename::{CounterMode, QuickSettings};
 use crate::rename::RuleSpec;
 use crate::scan::DEFAULT_EXTENSIONS;
 use crate::template::DEFAULT_TEMPLATE;
@@ -214,7 +215,9 @@ pub struct Settings {
     pub plex: PlexSettings,
     /// Game Screenshots tab (`[Games]`, 3.1.0+).
     pub games: GameSettings,
-    /// Last top-level tab: "organize", "plex" or "games".
+    /// Quick rename tab (`[QuickRename]`, 3.1.3+).
+    pub quick: QuickSettings,
+    /// Last top-level tab: "organize", "plex", "games" or "quick".
     pub mode: String,
     /// 3.0.6: last folders used on the Organize tab, most recent first
     /// (max 4). The source box itself starts blank on every launch.
@@ -253,6 +256,7 @@ impl Default for Settings {
             favorites: Favorites::default(),
             plex: PlexSettings::default(),
             games: GameSettings::default(),
+            quick: QuickSettings::default(),
             mode: "organize".into(),
             recent_folders: Vec::new(),
             check_for_updates: true,
@@ -652,7 +656,37 @@ impl Settings {
         }
         // No [Games] section: leave the 3.1.1 default folder template.
         g.recent = recent_from(d.get("games"));
-        if let Some(v) = get("window", "mode").filter(|v| matches!(*v, "organize" | "plex" | "games")) {
+        let q = &mut s.quick;
+        let qget = |k: &str| get("quickrename", k);
+        if let Some(v) = qget("source") {
+            q.source = v.to_string();
+        }
+        if let Some(v) = qget("include_subfolders").and_then(parse_bool) {
+            q.include_subfolders = v;
+        }
+        if let Some(v) = qget("prefix") {
+            q.prefix = v.to_string();
+        }
+        if let Some(v) = qget("template") {
+            q.template = v.to_string();
+        }
+        if let Some(v) = qget("counter").and_then(CounterMode::from_key) {
+            q.counter = v;
+        }
+        if let Some(v) = qget("images").and_then(parse_bool) {
+            q.images = v;
+        }
+        if let Some(v) = qget("videos").and_then(parse_bool) {
+            q.videos = v;
+        }
+        if let Some(v) = qget("audio").and_then(parse_bool) {
+            q.audio = v;
+        }
+        if let Some(v) = qget("fallback").and_then(Fallback::from_key) {
+            q.fallback = v;
+        }
+        q.recent = recent_from(d.get("quickrename"));
+        if let Some(v) = get("window", "mode").filter(|v| matches!(*v, "organize" | "plex" | "games" | "quick")) {
             s.mode = v.to_string();
         }
         // Missing key (2.x / 3.1.1 files) = on, matching Encode FFS.
@@ -819,6 +853,7 @@ impl Settings {
             let mode = match self.mode.as_str() {
                 "plex" => "plex",
                 "games" => "games",
+                "quick" => "quick",
                 _ => "organize",
             };
             (self.window_width, self.window_height, self.layout.clone(), mode)
@@ -1075,7 +1110,7 @@ games_columns = {games_cols}
 ; Tools > Options > "Reset window layout" (or deleting the keys above)
 ; restores the default window size, position and layout immediately.
 
-; Last tab: organize / plex / games. Default: organize
+; Last tab: organize / plex / games / quick. Default: organize
 mode = {mode}
 
 ; ---------------------------------------------------------------------------
@@ -1190,6 +1225,49 @@ folder_template = {games_folder_template}
 {games_recent}
 
 ; ---------------------------------------------------------------------------
+; [QuickRename] - the Quick rename tab (3.1.3)
+; ---------------------------------------------------------------------------
+[QuickRename]
+; Folder to rename in place. Default: empty
+source = {quick_source}
+; Also scan subfolders (each file is still renamed where it is).
+; Allowed: true / false. Default: false
+include_subfolders = {quick_sub}
+; Text prepended to every new name, before the template. Characters not
+; allowed in Windows names (\ / : * ? " < > | and control characters) are
+; replaced with _. Default: empty
+prefix = {quick_prefix}
+; Filename template after the prefix. Same tokens as Game Screenshots
+; ({{YYYY}} {{MM}} {{DD}} {{HH}} {{mm}} {{ss}} {{n}} {{n:3}}), plus {{name}} (original
+; name without extension), {{type}} (photo / video / audio) and {{ext}}
+; (original extension, no dot). If {{ext}} is omitted, the original
+; extension is kept. The width of {{n}} / {{n:3}} is a minimum and grows
+; past 999. {{mm}} is minutes, {{MM}} is month.
+; Default: {{YYYY}}{{MM}}{{DD}} {{n:3}}
+template = {quick_template}
+; Counter: folder = one sequence per folder (sorted by date, then name);
+; day = restart at 1 for each calendar day in that folder.
+; Allowed: folder / day. Default: folder
+counter = {quick_counter}
+; Media types to include. Images and videos are on by default; audio is
+; off so a mixed folder of photos and videos behaves as before unless
+; you tick Audio. Allowed: true / false.
+images = {quick_images}
+; Default: true
+videos = {quick_videos}
+; Default: false
+audio = {quick_audio}
+; What to do when Auto (filename, EXIF, modified, created) finds no date.
+;   modified = use the file modified date
+;   created  = use the file creation date
+;   skip     = leave the file as it is
+; Default: modified
+fallback = {quick_fallback}
+; Last folders used on this tab (Recent list), most recent first,
+; at most 4. Default: empty
+{quick_recent}
+
+; ---------------------------------------------------------------------------
 ; Presets: [Preset:Name] sections, saved from the app. Each holds a whole
 ; rule chain (ruleN keys as in [Rules]) plus the options include_subfolders,
 ; extensions, source, auto_order, ambiguous_order, fallback, folder_template
@@ -1270,6 +1348,16 @@ folder_template = {games_folder_template}
             games_filename_template = one(&self.games.filename_template),
             games_folder_template = one(&self.games.folder_template),
             games_recent = recent_ini(&self.games.recent),
+            quick_source = one(&self.quick.source),
+            quick_sub = self.quick.include_subfolders,
+            quick_prefix = one(&self.quick.prefix),
+            quick_template = one(&self.quick.template),
+            quick_counter = self.quick.counter.key(),
+            quick_images = self.quick.images,
+            quick_videos = self.quick.videos,
+            quick_audio = self.quick.audio,
+            quick_fallback = self.quick.fallback.key(),
+            quick_recent = recent_ini(&self.quick.recent),
             recent_general = recent_ini(&self.recent_folders),
             check_for_updates = self.check_for_updates,
             last_update_check = one(&self.last_update_check),
@@ -1334,13 +1422,16 @@ impl Settings {
     /// 3.0.6: the Source boxes start blank on every launch. The folders of
     /// the last session (from an older INI too) go into the Recent lists.
     pub fn start_blank(&mut self) {
-        let (f, p, g) = (self.last_folder.clone(), self.plex.source.clone(), self.games.source.clone());
+        let (f, p, g, q) =
+            (self.last_folder.clone(), self.plex.source.clone(), self.games.source.clone(), self.quick.source.clone());
         push_recent(&mut self.recent_folders, &f);
         push_recent(&mut self.plex.recent, &p);
         push_recent(&mut self.games.recent, &g);
+        push_recent(&mut self.quick.recent, &q);
         self.last_folder.clear();
         self.plex.source.clear();
         self.games.source.clear();
+        self.quick.source.clear();
     }
 }
 
@@ -2434,23 +2525,69 @@ month_folder = false
         s.last_folder = "D:\\Photos\\2024".into();
         s.plex.source = "M:\\Downloads".into();
         s.games.source = "D:\\Steam\\screenshots".into();
+        s.quick.source = "D:\\Inbox".into();
         s.recent_folders = vec!["D:\\Old".into(), "d:\\photos\\2024".into()];
         s.start_blank();
         assert_eq!(s.last_folder, "");
         assert_eq!(s.plex.source, "");
         assert_eq!(s.games.source, "");
+        assert_eq!(s.quick.source, "");
         assert_eq!(s.recent_folders, vec!["D:\\Photos\\2024", "D:\\Old"]);
         assert_eq!(s.plex.recent, vec!["M:\\Downloads"]);
         assert_eq!(s.games.recent, vec!["D:\\Steam\\screenshots"]);
+        assert_eq!(s.quick.recent, vec!["D:\\Inbox"]);
         // an older INI with only last_folder / [Plex] source
         let mut old = Settings::from_ini(
             "[General]\nlast_folder = C:\\Pics\n[Plex]\nsource = M:\\Rips\n[Games]\nsource = D:\\Shots\n",
         );
         old.start_blank();
         assert_eq!(
-            (old.recent_folders.clone(), old.plex.recent.clone(), old.games.recent.clone()),
-            (vec!["C:\\Pics".into()], vec!["M:\\Rips".into()], vec!["D:\\Shots".into()])
+            (old.recent_folders.clone(), old.plex.recent.clone(), old.games.recent.clone(), old.quick.recent.clone()),
+            (vec!["C:\\Pics".into()], vec!["M:\\Rips".into()], vec!["D:\\Shots".into()], Vec::<String>::new())
         );
         assert!(old.plex.rename_only, "Rename only is the default mode");
+    }
+
+    #[test]
+    fn quick_rename_settings_round_trip_and_defaults() {
+        let text = Settings::default().to_ini();
+        assert!(text.contains("[QuickRename]"), "{text}");
+        assert!(text.contains("template = {YYYY}{MM}{DD} {n:3}"));
+        assert!(text.contains("counter = folder"));
+        assert!(text.contains("images = true"));
+        assert!(text.contains("videos = true"));
+        assert!(text.contains("audio = false"));
+        assert!(text.contains("fallback = modified"));
+        let back = Settings::from_ini(&text);
+        assert_eq!(back.quick, QuickSettings::default());
+
+        let mut s = Settings::default();
+        s.quick.prefix = "My Crap From_".into();
+        s.quick.template = "{YYYY}-{MM}-{DD} {n:4}".into();
+        s.quick.counter = CounterMode::PerDay;
+        s.quick.images = true;
+        s.quick.videos = false;
+        s.quick.audio = true;
+        s.quick.fallback = Fallback::Skip;
+        s.quick.include_subfolders = true;
+        s.quick.source = r"D:\Inbox".into();
+        s.quick.recent = vec![r"D:\Inbox".into(), r"E:\Dump".into()];
+        s.mode = "quick".into();
+        let text = s.to_ini();
+        assert!(text.contains("mode = quick\r\n"));
+        assert!(text.contains("prefix = My Crap From_"));
+        assert!(text.contains("counter = day"));
+        assert!(text.contains("audio = true"));
+        assert!(text.contains("videos = false"));
+        assert!(text.contains("fallback = skip"));
+        assert!(text.contains("include_subfolders = true"));
+        let back = Settings::from_ini(&text);
+        assert_eq!(back.quick, s.quick);
+        assert_eq!(back.mode, "quick");
+
+        // Older INI files without [QuickRename] keep the safe defaults.
+        let old = Settings::from_ini("[General]\nlast_folder = C:\\Pics\n");
+        assert_eq!(old.quick, QuickSettings::default());
+        assert!(old.quick.images && old.quick.videos && !old.quick.audio);
     }
 }

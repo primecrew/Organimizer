@@ -2,12 +2,12 @@
 
 [Back to the guide](README.md)
 
-Organimizer 3.1.2 runs on Windows 10 and 11. It is not code-signed, so Windows may show “Windows protected your PC” the first time. Click **More info › Run anyway** after checking the SHA-256 published with the release.
+Organimizer 3.1.3 runs on Windows 10 and 11. It is not code-signed, so Windows may show “Windows protected your PC” the first time. Click **More info › Run anyway** after checking the SHA-256 published with the release.
 
 ## Install or unzip
 
-- **Installer:** run `Organimizer-v3.1.2-setup.exe`. The default is a per-user install (no administrator rights) in `%LOCALAPPDATA%\Programs\Organimizer`. You can also install for everyone in Program Files. The Start Menu shortcut is **PrimeCrew Software › Organimizer**.
-- **Portable zip:** unzip `Organimizer-v3.1.2-win64.zip` anywhere you like and run `Organimizer.exe`. Nothing is written to the registry.
+- **Installer:** run `Organimizer-v3.1.3-setup.exe`. The default is a per-user install (no administrator rights) in `%LOCALAPPDATA%\Programs\Organimizer`. You can also install for everyone in Program Files. The Start Menu shortcut is **PrimeCrew Software › Organimizer**.
+- **Portable zip:** unzip `Organimizer-v3.1.3-win64.zip` anywhere you like and run `Organimizer.exe`. Nothing is written to the registry.
 
 Either way, this user guide sits in the `docs` folder next to `Organimizer.exe`. **Help › User Guide** (F1) opens `docs\index.html` in your browser.
 
@@ -32,11 +32,12 @@ The installer recognizes an installed PhotoSorter, installs Organimizer next to 
 
 The header under the menu bar shows the app icon, **Organimizer** and the version. Dark mode follows **Tools › Options › Appearance**, or the Light / Dark button in the top-right corner.
 
-Three tabs sit under the header:
+Four tabs sit under the header:
 
 - **Organize** — the PhotoSorter pipeline: rename rules, then optional date folders. See [Organize](organize.md).
 - **Movies & TV** — scan a folder of movies or episodes, check proposals, then rename in place or build the media-server folders. See [Movies & TV](movies-and-tv.md).
 - **Game Screenshots** — scan a folder of Steam screenshots, check the game names and new file names, then rename in place or sort into date-prefixed game folders (default `2026_11 GameName`). **Game catalog…** lists every cached game even when no folder is scanned. See [Game Screenshots](game-screenshots.md).
+- **Quick rename** — rename a mixed folder of photos, videos and (optionally) audio in place, with a prefix such as `My Crap From_` and a date / counter template. See [Quick rename](quick-rename.md).
 
 ![The Organize tab after choosing a folder. Browse, Recent and Favorites are at the top, the rule list in the middle, date-folder options under step 3, and a live preview of current and new names at the bottom.](images/organize-tab.png)
 
@@ -65,5 +66,13 @@ Nothing is overwritten or deleted. If a new name is already taken, Organimizer a
 3. Wait for game names to come back from Steam (or type a name on an amber row). Names are saved in `steam-games.json` beside Organimizer.ini.
 4. Leave **Full sort** on to use a Game folder (and optional Year / Month), or choose **Rename only** to rename files where they are.
 5. Check the preview. Click **Apply** and confirm. **Undo last run** puts everything back.
+
+## A first run (Quick rename)
+
+1. Click the **Quick rename** tab.
+2. Choose a folder of mixed files (random photo names, UUID-named videos, voice clips, …).
+3. Leave **Images** and **Videos** on. Tick **Audio** if the folder also has wav / mp3 / flac and similar.
+4. Type a prefix if you want one (`My Crap From_`) and keep or edit the template (default `{YYYY}{MM}{DD} {n:3}`).
+5. Check the live preview. Click **Apply** and confirm. Files are renamed in place; **Undo last run** puts the original names back.
 
 Next: [Organize](organize.md)

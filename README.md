@@ -1,4 +1,4 @@
-# Organimizer 3.1.2
+# Organimizer 3.1.3
 
 By PrimeCrew Software. Formerly **PhotoSorter** (2.x; the last PhotoSorter
 release is [v2.0.5](https://github.com/primecrew/Organimizer/releases/tag/v2.0.5)).
@@ -21,6 +21,9 @@ with three tabs:
   and renames them with an editable template (default `GameName yyyymmdd nnn.ext`),
   with an editable folder template (default `{YYYY}_{MM} {game}`, so folders sort by date; Game folder / Date prefix checkboxes, or your own).
   A name you type is saved and never looked up again. **Game catalog…** browses the whole cache even when no folder is scanned.
+- **Quick rename** (3.1.3) – rename a mixed folder in place with a free-form
+  prefix and a date / counter template (default `{YYYY}{MM}{DD} {n:3}`), with
+  optional audio. The Organize rule editor is unchanged.
 
 Everything is shown in a preview first, nothing is ever overwritten or
 deleted, and the last run can be undone.
@@ -68,6 +71,12 @@ deleted, and the last run can be undone.
   you can rename, restore the Steam name, or delete a cache entry (never
   files). Rename only keeps files where they are. Same preview / confirm /
   undo safety as the other tabs. Organimizer is not affiliated with Valve.
+- **Quick rename tab** (3.1.3): rename a mixed folder in place with a
+  free-form prefix and a date / counter template (default `{YYYY}{MM}{DD} {n:3}`).
+  Tokens match Game Screenshots, plus `{name}`, `{type}` and `{ext}`.
+  Images and Videos are included by default; Audio is opt-in. The Organize
+  tab and its rule editor are unchanged. Same preview, collision suffix,
+  undo log and Keep original dates as the other tabs.
 - **Optional TMDB lookup** (off by default): with your own free TMDB key
   (stored only in your INI) Organimizer lists TMDB matches for you to
   confirm; offline otherwise. HTTPS via `ureq` + `rustls`. The packaged user guide explains
@@ -265,7 +274,7 @@ THIRD-PARTY-NOTICES.txt from `cargo metadata`.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.1.0, 3.1.1, 3.1.2.
+See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.1.0, 3.1.1, 3.1.2, 3.1.3.
 
 ## License
 

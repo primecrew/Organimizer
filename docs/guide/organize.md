@@ -2,7 +2,7 @@
 
 [Back to the guide](README.md)
 
-The **Organize** tab renames files with your rule chain and can move them into date folders next to where they already are. It is the same pipeline PhotoSorter used.
+The **Organize** tab renames files with your rule chain and can move them into date folders next to where they already are. It is the same pipeline PhotoSorter used. For a mixed folder you only want to rename in place — without rules or date folders — use the [Quick rename](quick-rename.md) tab instead; this tab is unchanged.
 
 ![The Organize tab with a folder chosen, no rename rules yet, Sort into date folders on with the Month YYYY template, and a preview of files ready to move into March 2024 and November 2024 folders.](images/organize-preview.png)
 

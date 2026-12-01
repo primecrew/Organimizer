@@ -1,10 +1,11 @@
 # Organimizer user guide
 
-Organimizer is a Windows app from PrimeCrew Software (formerly PhotoSorter). It has three tabs.
+Organimizer is a Windows app from PrimeCrew Software (formerly PhotoSorter). It has four tabs.
 
 - **Organize** renames files with an ordered list of rules and can sort them into date folders such as `March 2024`.
 - **Movies & TV** organizes movies and TV episodes into the folder layout Plex, Jellyfin, Emby and Kodi expect.
 - **Game Screenshots** renames Steam screenshots with the game name, date and a per-game number, using editable filename and folder templates (default folder `{YYYY}_{MM} {game}`; Game folder / Date prefix, or your own). **Game catalog…** browses every cached game even when no folder is scanned.
+- **Quick rename** renames a mixed folder in place with a free-form prefix and a date / counter template, without using the Organize rule editor.
 
 You always check a preview first. Nothing changes on disk until you click **Apply** and confirm. **Undo last run** puts everything back.
 
@@ -12,14 +13,15 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 
 ## Contents
 
-1. [Getting started](getting-started.md): install or unzip, the three tabs, your first run
+1. [Getting started](getting-started.md): install or unzip, the four tabs, your first run
 2. [Organize](organize.md): choose a folder, file types, date folders, preview, Apply and Undo
 3. [Rename rules](rules.md): the rule list, every rule type, order, and worked examples
 4. [Presets](presets.md): save and load rule chains and folder options, and what “Loads” means
 5. [Movies & TV](movies-and-tv.md): Rename only or Full sort, naming, folder fixes, Episode titles, subtitles, amber and red rows, Apply and Undo
 6. [Looking up titles on TMDB](lookup.md): the optional online lookup, and how to get a free API key
 7. [Game Screenshots](game-screenshots.md): Steam screenshot names, game-name cache, templates, numbering, folders, Apply and Undo
-8. [Options, safety and shortcuts](options.md): appearance, updates, Keep original dates, file types, portable or installed, what is never overwritten, keyboard shortcuts
+8. [Quick rename](quick-rename.md): prefix, template syntax, media types, counters, preview, Apply and Undo
+9. [Options, safety and shortcuts](options.md): appearance, updates, Keep original dates, file types, portable or installed, what is never overwritten, keyboard shortcuts
 
 ## Opening this guide from the app
 
