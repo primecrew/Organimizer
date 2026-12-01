@@ -13,16 +13,25 @@ Linux and under Wine only, not on a real Windows PC.
   date folders) is unchanged.
 - Template tokens match Game Screenshots where they overlap (`{YYYY}`,
   `{MM}`, `{DD}`, `{HH}`, `{mm}`, `{ss}`, `{n}` / `{n:3}`), plus `{name}`
-  (original stem), `{type}` (photo / video / audio) and `{ext}`. The
+  (original stem), `{type}` (photo / video / audio / document / folder / file) and `{ext}`. The
   original extension is kept if `{ext}` is omitted. `{n:3}` is a minimum
   width and grows past 999. Illegal characters in the prefix are replaced
   with `_` (`\ / : * ? " < > |` and control characters).
 - Dates use Auto order (filename, EXIF, modified, created); the preview
   shows the source and when a fallback was used. Counter: one sequence
   per folder (sorted by date then name) or restart each day.
-- Media type checkboxes: Images and Videos on, Audio off by default
-  (wav, mp3, flac, m4a, aac, ogg, opus, wma, aiff and similar). Non-media
-  files are never touched. The Organize custom extension list is unchanged.
+- Everything-style type checkboxes on Quick rename only: Everything,
+  Folders, Audio, Video, Images, Documents (rtf, doc, docx, txt, pdf, odt,
+  md) and Custom. Images and Video stay on by default; Audio and the
+  others are off. Everything means all files with an extension (not
+  folders — tick Folders separately). A visible note appears when a
+  non-media type is selected. Hidden/system files, Organimizer.exe, its
+  ini, undo logs, the app docs folder, steam-games.json, desktop.ini and
+  Thumbs.db are always skipped. The Organize type picker is unchanged.
+- Folders are renamed in place (direct children, or deeper when Include
+  subfolders is on, deepest first). Date is the folder's modified time;
+  `{type}` is `folder` and `{ext}` is empty. Files in a run are renamed
+  first and folders last so Undo can restore folders first.
 - Same safety as the other tabs: live preview, ` (n)` collision handling,
   no overwrite, undo log, Keep original dates. Settings persist in
   `[QuickRename]` in the portable INI.

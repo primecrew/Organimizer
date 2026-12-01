@@ -74,9 +74,10 @@ deleted, and the last run can be undone.
 - **Quick rename tab** (3.1.3): rename a mixed folder in place with a
   free-form prefix and a date / counter template (default `{YYYY}{MM}{DD} {n:3}`).
   Tokens match Game Screenshots, plus `{name}`, `{type}` and `{ext}`.
-  Images and Videos are included by default; Audio is opt-in. The Organize
-  tab and its rule editor are unchanged. Same preview, collision suffix,
-  undo log and Keep original dates as the other tabs.
+  Images and Video are on by default; tick Audio, Documents, Folders,
+  Everything or Custom for those types. The Organize tab and its rule
+  editor are unchanged. Same preview, collision suffix, undo log and
+  Keep original dates as the other tabs.
 - **Optional TMDB lookup** (off by default): with your own free TMDB key
   (stored only in your INI) Organimizer lists TMDB matches for you to
   confirm; offline otherwise. HTTPS via `ureq` + `rustls`. The packaged user guide explains

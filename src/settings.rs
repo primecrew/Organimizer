@@ -682,6 +682,21 @@ impl Settings {
         if let Some(v) = qget("audio").and_then(parse_bool) {
             q.audio = v;
         }
+        if let Some(v) = qget("everything").and_then(parse_bool) {
+            q.everything = v;
+        }
+        if let Some(v) = qget("folders").and_then(parse_bool) {
+            q.folders = v;
+        }
+        if let Some(v) = qget("documents").and_then(parse_bool) {
+            q.documents = v;
+        }
+        if let Some(v) = qget("custom").and_then(parse_bool) {
+            q.custom = v;
+        }
+        if let Some(v) = qget("custom_extensions") {
+            q.custom_extensions = v.to_string();
+        }
         if let Some(v) = qget("fallback").and_then(Fallback::from_key) {
             q.fallback = v;
         }
@@ -1249,14 +1264,29 @@ template = {quick_template}
 ; day = restart at 1 for each calendar day in that folder.
 ; Allowed: folder / day. Default: folder
 counter = {quick_counter}
-; Media types to include. Images and videos are on by default; audio is
-; off so a mixed folder of photos and videos behaves as before unless
-; you tick Audio. Allowed: true / false.
+; Types to include (Everything-style checkboxes). Images and videos are
+; on by default; Audio, Documents, Folders, Everything and Custom are
+; off so a mixed folder of photos and videos behaves as before.
+; Allowed: true / false.
 images = {quick_images}
 ; Default: true
 videos = {quick_videos}
 ; Default: false
 audio = {quick_audio}
+; All non-protected files with an extension. Does not include folders;
+; tick folders for that. Default: false
+everything = {quick_everything}
+; Rename subfolders themselves (direct children; also deeper ones when
+; include_subfolders is true). Date from the folder's modified time.
+; Default: false
+folders = {quick_folders}
+; Documents: rtf, doc, docx, txt, pdf, odt, md. Default: false
+documents = {quick_documents}
+; Custom extension list below. Default: false
+custom = {quick_custom}
+; Extensions for custom = true, separated by commas. Protected types
+; (exe, dll, ini, …) are ignored. Default: empty
+custom_extensions = {quick_custom_extensions}
 ; What to do when Auto (filename, EXIF, modified, created) finds no date.
 ;   modified = use the file modified date
 ;   created  = use the file creation date
@@ -1356,6 +1386,11 @@ fallback = {quick_fallback}
             quick_images = self.quick.images,
             quick_videos = self.quick.videos,
             quick_audio = self.quick.audio,
+            quick_everything = self.quick.everything,
+            quick_folders = self.quick.folders,
+            quick_documents = self.quick.documents,
+            quick_custom = self.quick.custom,
+            quick_custom_extensions = one(&self.quick.custom_extensions),
             quick_fallback = self.quick.fallback.key(),
             quick_recent = recent_ini(&self.quick.recent),
             recent_general = recent_ini(&self.recent_folders),
@@ -2557,6 +2592,10 @@ month_folder = false
         assert!(text.contains("images = true"));
         assert!(text.contains("videos = true"));
         assert!(text.contains("audio = false"));
+        assert!(text.contains("everything = false"));
+        assert!(text.contains("folders = false"));
+        assert!(text.contains("documents = false"));
+        assert!(text.contains("custom = false"));
         assert!(text.contains("fallback = modified"));
         let back = Settings::from_ini(&text);
         assert_eq!(back.quick, QuickSettings::default());
@@ -2568,6 +2607,11 @@ month_folder = false
         s.quick.images = true;
         s.quick.videos = false;
         s.quick.audio = true;
+        s.quick.everything = false;
+        s.quick.folders = true;
+        s.quick.documents = true;
+        s.quick.custom = true;
+        s.quick.custom_extensions = "zip, rar".into();
         s.quick.fallback = Fallback::Skip;
         s.quick.include_subfolders = true;
         s.quick.source = r"D:\Inbox".into();
@@ -2579,6 +2623,10 @@ month_folder = false
         assert!(text.contains("counter = day"));
         assert!(text.contains("audio = true"));
         assert!(text.contains("videos = false"));
+        assert!(text.contains("folders = true"));
+        assert!(text.contains("documents = true"));
+        assert!(text.contains("custom = true"));
+        assert!(text.contains("custom_extensions = zip, rar"));
         assert!(text.contains("fallback = skip"));
         assert!(text.contains("include_subfolders = true"));
         let back = Settings::from_ini(&text);
@@ -2589,5 +2637,6 @@ month_folder = false
         let old = Settings::from_ini("[General]\nlast_folder = C:\\Pics\n");
         assert_eq!(old.quick, QuickSettings::default());
         assert!(old.quick.images && old.quick.videos && !old.quick.audio);
+        assert!(!old.quick.everything && !old.quick.folders && !old.quick.documents && !old.quick.custom);
     }
 }

@@ -30,7 +30,7 @@ pub const ILLEGAL_CHARS_HELP: &str =
 
 /// Token legend shown under the template field.
 pub const TOKEN_LEGEND: &str = "{YYYY} 2025  {MM} 07  {DD} 30  {HH}:{mm}:{ss}  {n} / {n:3}  {name}  {type}  {ext}  \
-· the original extension is kept if {ext} is omitted  · {mm} is minutes, {MM} is month";
+· {type} is photo / video / audio / document / folder / file  · the original extension is kept if {ext} is omitted  · {mm} is minutes, {MM} is month";
 
 /// How `{n}` is counted in a folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +76,16 @@ pub struct QuickSettings {
     pub images: bool,
     pub videos: bool,
     pub audio: bool,
+    /// All non-protected files with an extension. Folders are not included;
+    /// tick Folders for that.
+    pub everything: bool,
+    /// Rename subfolders themselves (direct children; also deeper ones when
+    /// Include subfolders is on).
+    pub folders: bool,
+    pub documents: bool,
+    pub custom: bool,
+    /// Extensions for the Custom type (Quick rename only; not the Organize list).
+    pub custom_extensions: String,
     /// Used when Auto finds no date.
     pub fallback: Fallback,
     pub recent: Vec<String>,
@@ -92,6 +102,11 @@ impl Default for QuickSettings {
             images: true,
             videos: true,
             audio: false,
+            everything: false,
+            folders: false,
+            documents: false,
+            custom: false,
+            custom_extensions: String::new(),
             fallback: Fallback::Modified,
             recent: Vec::new(),
         }
@@ -116,34 +131,171 @@ impl QuickSettings {
     }
 }
 
-/// Extension filter for the selected media types. Empty when nothing is ticked
-/// (the scan then finds no files). Protected / non-media names never pass.
-pub fn media_filter(images: bool, videos: bool, audio: bool) -> Filter {
+/// Document types offered on the Quick rename tab (narrower than Organize's
+/// Documents group). The Organize tab's list is unchanged.
+pub const QUICK_DOCUMENT_EXTS: &[&str] = &["rtf", "doc", "docx", "txt", "pdf", "odt", "md"];
+
+/// File names always skipped on this tab, in addition to the global protected
+/// list (programs, `desktop.ini`, `Thumbs.db`, undo logs, Organimizer.ini, …).
+const EXTRA_SKIP_NAMES: &[&str] = &["steam-games.json"];
+
+impl QuickSettings {
+    /// Any file-type box that can produce file rows (Folders is separate).
+    pub fn selects_files(&self) -> bool {
+        self.everything
+            || self.images
+            || self.videos
+            || self.audio
+            || self.documents
+            || (self.custom && !self.custom_exts().is_empty())
+    }
+
+    pub fn selects_anything(&self) -> bool {
+        self.selects_files() || self.folders
+    }
+
+    /// True when a type other than Images / Video / Audio is on, so the UI
+    /// can show a visible note.
+    pub fn includes_non_media(&self) -> bool {
+        self.everything || self.folders || self.documents || self.custom
+    }
+
+    pub fn custom_exts(&self) -> Vec<String> {
+        crate::filetypes::parse_custom(&self.custom_extensions).0
+    }
+}
+
+/// Extension filter for the selected file types. `Filter::All` when Everything
+/// is ticked. Empty when no file type is ticked (the scan then finds no files).
+/// Protected names never pass.
+pub fn file_filter(s: &QuickSettings) -> Filter {
+    if s.everything {
+        return Filter::All;
+    }
     let mut exts = Vec::new();
-    if images {
-        exts.extend(IMAGE_EXTS.iter().map(|s| (*s).to_string()));
+    if s.images {
+        exts.extend(IMAGE_EXTS.iter().map(|e| (*e).to_string()));
     }
-    if videos {
-        exts.extend(VIDEO_EXTS.iter().map(|s| (*s).to_string()));
+    if s.videos {
+        exts.extend(VIDEO_EXTS.iter().map(|e| (*e).to_string()));
     }
-    if audio {
-        exts.extend(AUDIO_EXTS.iter().map(|s| (*s).to_string()));
+    if s.audio {
+        exts.extend(AUDIO_EXTS.iter().map(|e| (*e).to_string()));
     }
+    if s.documents {
+        exts.extend(QUICK_DOCUMENT_EXTS.iter().map(|e| (*e).to_string()));
+    }
+    if s.custom {
+        exts.extend(s.custom_exts());
+    }
+    exts.sort();
+    exts.dedup();
     Filter::Exts(exts)
 }
 
-/// `photo`, `video` or `audio` from the extension; `None` for anything else.
-pub fn media_kind(ext: &str) -> Option<&'static str> {
+/// Images / Videos / Audio only (kept for the default media-only case).
+pub fn media_filter(images: bool, videos: bool, audio: bool) -> Filter {
+    file_filter(&QuickSettings {
+        images,
+        videos,
+        audio,
+        everything: false,
+        folders: false,
+        documents: false,
+        custom: false,
+        ..QuickSettings::default()
+    })
+}
+
+/// `{type}` value: `photo`, `video`, `audio`, `document`, or `file`.
+pub fn file_kind(ext: &str) -> &'static str {
     let e = ext.trim_start_matches('.').to_ascii_lowercase();
     if IMAGE_EXTS.iter().any(|x| *x == e) {
-        Some("photo")
+        "photo"
     } else if VIDEO_EXTS.iter().any(|x| *x == e) {
-        Some("video")
+        "video"
     } else if AUDIO_EXTS.iter().any(|x| *x == e) {
-        Some("audio")
+        "audio"
+    } else if QUICK_DOCUMENT_EXTS.iter().any(|x| *x == e) {
+        "document"
     } else {
-        None
+        "file"
     }
+}
+
+/// `photo` / `video` / `audio` from the extension; `None` for anything else.
+pub fn media_kind(ext: &str) -> Option<&'static str> {
+    match file_kind(ext) {
+        k @ ("photo" | "video" | "audio") => Some(k),
+        _ => None,
+    }
+}
+
+/// Exact names this tab never touches (on top of [`crate::filetypes::is_protected_name`]).
+pub fn is_skipped_name(name: &str) -> bool {
+    if crate::filetypes::is_protected_name(name) {
+        return true;
+    }
+    let lower = name.trim_end_matches([' ', '.']).to_ascii_lowercase();
+    EXTRA_SKIP_NAMES.contains(&lower.as_str())
+}
+
+/// The packaged user-guide folder next to Organimizer.exe / Organimizer.ini.
+pub fn is_app_docs_folder(path: &Path) -> bool {
+    let Some(name) = path.file_name() else { return false };
+    if !name.to_string_lossy().eq_ignore_ascii_case("docs") {
+        return false;
+    }
+    let Some(parent) = path.parent() else { return false };
+    parent.join("Organimizer.exe").is_file() || parent.join("Organimizer.ini").is_file()
+}
+
+/// Subfolders of `root` that may be renamed. Never includes `root` itself,
+/// hidden/system folders, protected directory names, the app's `docs` folder,
+/// or blacklisted paths. When `recursive` is false, only direct children.
+pub fn collect_folders(
+    root: &Path,
+    recursive: bool,
+    blacklist: &crate::blacklist::Blacklist,
+    cancel: &AtomicBool,
+) -> Vec<PathBuf> {
+    use std::sync::atomic::Ordering;
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let rd = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd,
+            Err(_) => continue,
+        };
+        let mut children = Vec::new();
+        for entry in rd {
+            let Ok(entry) = entry else { continue };
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_symlink() || !ft.is_dir() {
+                continue;
+            }
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let hidden = entry.metadata().map(|m| crate::filetypes::is_hidden_or_system(&path, &m)).unwrap_or(true);
+            if crate::filetypes::is_protected_dir_name(&name) || hidden || blacklist.is_blocked(&path) {
+                continue;
+            }
+            if is_app_docs_folder(&path) {
+                continue;
+            }
+            out.push(path.clone());
+            if recursive {
+                children.push(path);
+            }
+        }
+        children.sort();
+        stack.extend(children.into_iter().rev());
+    }
+    out.sort();
+    out
 }
 
 /// Replace Windows-illegal characters in the prefix with `_`.
@@ -378,50 +530,99 @@ fn orig_stem_ext(path: &Path) -> (String, String) {
     }
 }
 
-/// Build an in-place rename plan. Non-media files in `files` are skipped.
-/// Counters are per containing folder (or per folder+day), files sorted by
-/// date then original name. Collisions within the run and on disk get a
-/// ` (n)` suffix; existing files are never overwritten.
+/// Build an in-place rename plan. Files not accepted by the type filter are
+/// skipped. When `dirs` is not empty, those folders are renamed in place too
+/// (`{type}` = `folder`, `{ext}` empty; date from the folder's modified time).
+///
+/// Counters are per containing folder (or per folder+day), items sorted by
+/// date then original name. File items are listed first; folder items follow,
+/// deepest first, so Apply can rename files before their parent folders and
+/// Undo (which walks the log in reverse) restores folders first.
+/// Collisions within the run and on disk get a ` (n)` suffix; existing
+/// files and folders are never overwritten.
 pub fn build_plan(
     root: &Path,
     files: &[PathBuf],
+    dirs: &[PathBuf],
     settings: &QuickSettings,
     date: &DateConfig,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Plan {
-    let filter = media_filter(settings.images, settings.videos, settings.audio);
+    let filter = file_filter(settings);
+    let folder_date = DateConfig {
+        mode: crate::date_source::DateMode::Only(crate::date_source::SourceKind::Modified),
+        auto_order: crate::date_source::SourceKind::ALL.to_vec(),
+        fallback: date.fallback,
+        order: date.order,
+    };
     struct Row {
         path: PathBuf,
         date: Option<ResolvedDate>,
         err: Option<String>,
+        is_dir: bool,
     }
     let mut rows = Vec::new();
+    let total = files.len() + dirs.len();
     for (i, f) in files.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
         if i % 64 == 0 {
-            progress(i, files.len());
+            progress(i, total);
         }
         let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        if !filter.accepts(&name) {
+        if is_skipped_name(&name) || !filter.accepts(&name) {
             continue;
         }
         match std::fs::metadata(f) {
             Ok(meta) => {
-                let d = resolve_date(f, Some(&meta), date);
-                if d.is_none() {
-                    rows.push(Row { path: f.clone(), date: None, err: None });
-                } else {
-                    rows.push(Row { path: f.clone(), date: d, err: None });
+                if crate::filetypes::is_hidden_or_system(f, &meta) {
+                    continue;
                 }
+                rows.push(Row { path: f.clone(), date: resolve_date(f, Some(&meta), date), err: None, is_dir: false });
             }
-            Err(e) => rows.push(Row { path: f.clone(), date: None, err: Some(format!("Cannot read metadata: {e}")) }),
+            Err(e) => {
+                rows.push(Row { path: f.clone(), date: None, err: Some(format!("Cannot read metadata: {e}")), is_dir: false })
+            }
+        }
+    }
+    if settings.folders {
+        for (i, d) in dirs.iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            if i % 64 == 0 {
+                progress(files.len() + i, total);
+            }
+            let name = d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if name.is_empty() || d == root || crate::filetypes::is_protected_dir_name(&name) || is_app_docs_folder(d)
+            {
+                continue;
+            }
+            match std::fs::metadata(d) {
+                Ok(meta) => {
+                    if !meta.is_dir() || crate::filetypes::is_hidden_or_system(d, &meta) {
+                        continue;
+                    }
+                    rows.push(Row {
+                        path: d.clone(),
+                        date: resolve_date(d, Some(&meta), &folder_date),
+                        err: None,
+                        is_dir: true,
+                    });
+                }
+                Err(e) => rows.push(Row {
+                    path: d.clone(),
+                    date: None,
+                    err: Some(format!("Cannot read metadata: {e}")),
+                    is_dir: true,
+                }),
+            }
         }
     }
 
-    // Sort dated files by (date, time, name); undated / errors stay after,
+    // Sort dated items by (date, time, name); undated / errors stay after,
     // in name order, and get no counter.
     let mut dated: Vec<(usize, NaiveDate, NaiveDateTime, String)> = Vec::new();
     for (i, r) in rows.iter().enumerate() {
@@ -432,7 +633,8 @@ pub fn build_plan(
     }
     dated.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3)).then(a.0.cmp(&b.0)));
 
-    // Counter per folder, or per folder+day.
+    // Counter per parent folder, or per parent folder+day. Files and sibling
+    // folders share the same sequence.
     let mut seq: HashMap<(PathBuf, Option<NaiveDate>), u32> = HashMap::new();
     let mut numbers: HashMap<usize, u32> = HashMap::new();
     for (i, date, _, _) in &dated {
@@ -449,7 +651,9 @@ pub fn build_plan(
     let mut reserved: HashSet<String> = HashSet::new();
     let mut items = Vec::with_capacity(rows.len());
     for (i, r) in rows.into_iter().enumerate() {
+        let is_dir = r.is_dir;
         let mut item = PlanItem::new(r.path);
+        item.is_dir = is_dir;
         item.dest_dir = item.current_dir.clone();
         item.dest_folder_name = String::new();
         if let Some(msg) = r.err {
@@ -469,8 +673,13 @@ pub fn build_plan(
             item.warnings.push(format!("Date from {} (fallback)", date.source.label()));
         }
         let n = *numbers.get(&i).unwrap_or(&1);
-        let (stem, ext) = orig_stem_ext(&item.source);
-        let kind = media_kind(&ext).unwrap_or("photo");
+        let (stem, ext, kind) = if is_dir {
+            (item.original_name(), String::new(), "folder")
+        } else {
+            let (stem, ext) = orig_stem_ext(&item.source);
+            let kind = file_kind(&ext);
+            (stem, ext, kind)
+        };
         let ctx = RenderCtx { taken: taken_of(&date), n, name: &stem, kind, ext: &ext };
         let (new_name, mut warns) = render_filename(&settings.prefix, &settings.template, &ctx);
         item.warnings.append(&mut warns);
@@ -490,7 +699,6 @@ pub fn build_plan(
                 && item.dest_path.file_name().map(|n| n.to_string_lossy().into_owned()).as_deref()
                     == Some(item.original_name().as_str())
         {
-            // Same path (possibly case-identical). Nothing to do.
             if !item.renamed_for_collision && item.final_name() == item.original_name() {
                 item.status = Status::Unchanged;
             } else {
@@ -503,8 +711,27 @@ pub fn build_plan(
         }
         items.push(item);
     }
-    progress(files.len(), files.len());
-    Plan { root: root.to_path_buf(), items }
+    // Files first (stable), then folders deepest-first, so Apply renames
+    // files before their parent folders and Undo (log reversed) does folders first.
+    let mut files_out: Vec<PlanItem> = Vec::new();
+    let mut dirs_out: Vec<PlanItem> = Vec::new();
+    for it in items {
+        if it.is_dir {
+            dirs_out.push(it);
+        } else {
+            files_out.push(it);
+        }
+    }
+    dirs_out.sort_by(|a, b| {
+        b.source
+            .components()
+            .count()
+            .cmp(&a.source.components().count())
+            .then_with(|| a.source.as_os_str().cmp(b.source.as_os_str()))
+    });
+    files_out.extend(dirs_out);
+    progress(total, total);
+    Plan { root: root.to_path_buf(), items: files_out }
 }
 
 #[cfg(test)]
@@ -546,18 +773,31 @@ mod tests {
         }
     }
 
+    fn empty_bl() -> crate::blacklist::Blacklist {
+        crate::blacklist::Blacklist { entries: vec![] }
+    }
+
     fn plan_in(dir: &Path, s: &QuickSettings) -> Plan {
-        let filter = media_filter(s.images, s.videos, s.audio);
-        let files = crate::scan::scan_filtered(
-            dir,
-            s.include_subfolders,
-            &filter,
-            &crate::blacklist::Blacklist { entries: vec![] },
-            &AtomicBool::new(false),
-            &mut |_, _| {},
-        )
-        .files;
-        build_plan(dir, &files, s, &date_only_modified(), &AtomicBool::new(false), &mut |_, _| {})
+        let filter = file_filter(s);
+        let files = if s.selects_files() {
+            crate::scan::scan_filtered(
+                dir,
+                s.include_subfolders,
+                &filter,
+                &empty_bl(),
+                &AtomicBool::new(false),
+                &mut |_, _| {},
+            )
+            .files
+        } else {
+            Vec::new()
+        };
+        let dirs = if s.folders {
+            collect_folders(dir, s.include_subfolders, &empty_bl(), &AtomicBool::new(false))
+        } else {
+            Vec::new()
+        };
+        build_plan(dir, &files, &dirs, s, &date_only_modified(), &AtomicBool::new(false), &mut |_, _| {})
     }
 
     fn finals(plan: &Plan) -> Vec<(String, String, Status)> {
@@ -733,6 +973,182 @@ mod tests {
         assert!(!empty.accepts("x.jpg"));
     }
 
+    fn types_only(mut s: QuickSettings) -> QuickSettings {
+        s.images = false;
+        s.videos = false;
+        s.audio = false;
+        s.everything = false;
+        s.folders = false;
+        s.documents = false;
+        s.custom = false;
+        s
+    }
+
+    #[test]
+    fn documents_are_opt_in_and_use_the_short_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        touch(&root.join("notes.txt"), JUL_30);
+        touch(&root.join("letter.doc"), JUL_30);
+        touch(&root.join("report.pdf"), JUL_30);
+        touch(&root.join("readme.md"), JUL_30);
+        touch(&root.join("sheet.xlsx"), JUL_30); // Organize Documents, not Quick Documents
+        touch(&root.join("pic.jpg"), JUL_30);
+        let mut s = types_only(QuickSettings::default());
+        s.documents = true;
+        s.prefix = "Doc_".into();
+        let plan = plan_in(root, &s);
+        let mut names: Vec<_> = plan.items.iter().map(|i| i.original_name()).collect();
+        names.sort();
+        assert_eq!(names, vec!["letter.doc", "notes.txt", "readme.md", "report.pdf"]);
+        assert!(plan.items.iter().all(|i| file_kind(&orig_stem_ext(&i.source).1) == "document"));
+        assert!(!plan.items.iter().any(|i| i.original_name().ends_with(".xlsx") || i.original_name().ends_with(".jpg")));
+    }
+
+    #[test]
+    fn everything_includes_all_files_but_not_folders_or_protected() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        touch(&root.join("notes.txt"), JUL_30);
+        touch(&root.join("pic.jpg"), JUL_30);
+        touch(&root.join("archive.zip"), JUL_30);
+        touch(&root.join("setup.exe"), JUL_30);
+        touch(&root.join("desktop.ini"), JUL_30);
+        touch(&root.join("Thumbs.db"), JUL_30);
+        touch(&root.join("Organimizer.ini"), JUL_30);
+        touch(&root.join("steam-games.json"), JUL_30);
+        touch(&root.join("Organimizer-undo-20250730.json"), JUL_30);
+        fs::create_dir(root.join("Sub")).unwrap();
+        let mut s = types_only(QuickSettings::default());
+        s.everything = true;
+        let plan = plan_in(root, &s);
+        let mut names: Vec<_> = plan.items.iter().map(|i| i.original_name()).collect();
+        names.sort();
+        assert_eq!(names, vec!["archive.zip", "notes.txt", "pic.jpg"]);
+        assert!(plan.items.iter().all(|i| !i.is_dir));
+        assert_eq!(file_kind("zip"), "file");
+    }
+
+    #[test]
+    fn custom_list_is_local_to_quick_rename() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        touch(&root.join("a.zip"), JUL_30);
+        touch(&root.join("b.rar"), JUL_30);
+        touch(&root.join("c.jpg"), JUL_30);
+        touch(&root.join("d.exe"), JUL_30);
+        let mut s = types_only(QuickSettings::default());
+        s.custom = true;
+        s.custom_extensions = "zip, rar, exe".into();
+        s.prefix = "C_".into();
+        let plan = plan_in(root, &s);
+        let mut names: Vec<_> = plan.items.iter().map(|i| i.original_name()).collect();
+        names.sort();
+        assert_eq!(names, vec!["a.zip", "b.rar"]); // exe is protected
+        assert!(!plan.items.iter().any(|i| i.original_name().ends_with(".jpg")));
+    }
+
+    #[test]
+    fn skip_list_covers_app_files_and_system_names() {
+        assert!(is_skipped_name("desktop.ini"));
+        assert!(is_skipped_name("Thumbs.db"));
+        assert!(is_skipped_name("Organimizer.ini"));
+        assert!(is_skipped_name("Organimizer.exe"));
+        assert!(is_skipped_name("Organimizer-undo-20250730.json"));
+        assert!(is_skipped_name("steam-games.json"));
+        assert!(is_skipped_name("STEAM-GAMES.JSON"));
+        assert!(!is_skipped_name("notes.txt"));
+        assert!(!is_skipped_name("pic.jpg"));
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        // App docs folder: sibling of Organimizer.ini
+        fs::write(root.join("Organimizer.ini"), b"x").unwrap();
+        let docs = root.join("docs");
+        fs::create_dir(&docs).unwrap();
+        fs::create_dir(docs.join("guide")).unwrap();
+        fs::create_dir(root.join("My Photos")).unwrap();
+        assert!(is_app_docs_folder(&docs));
+        assert!(!is_app_docs_folder(&root.join("My Photos")));
+        let found = collect_folders(root, false, &empty_bl(), &AtomicBool::new(false));
+        let names: Vec<_> = found.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert!(names.iter().any(|n| n == "My Photos"));
+        assert!(!names.iter().any(|n| n.eq_ignore_ascii_case("docs")));
+    }
+
+    #[test]
+    fn folders_rename_direct_children_and_share_the_counter() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let a = root.join("Alpha");
+        let b = root.join("Beta");
+        fs::create_dir(&a).unwrap();
+        fs::create_dir(&b).unwrap();
+        let t = SystemTime::UNIX_EPOCH + Duration::from_secs(JUL_30);
+        fs::File::open(&a).unwrap().set_modified(t).unwrap();
+        fs::File::open(&b).unwrap().set_modified(t).unwrap();
+        touch(&root.join("pic.jpg"), JUL_30);
+        let mut s = types_only(QuickSettings::default());
+        s.folders = true;
+        s.images = true;
+        s.prefix = "Day_".into();
+        let plan = plan_in(root, &s);
+        // files first, then folders
+        assert!(plan.items.iter().any(|i| !i.is_dir));
+        let first_dir = plan.items.iter().position(|i| i.is_dir).unwrap();
+        assert!(plan.items[..first_dir].iter().all(|i| !i.is_dir));
+        assert!(plan.items[first_dir..].iter().all(|i| i.is_dir));
+        let map: HashMap<_, _> = finals(&plan).into_iter().map(|(o, n, _)| (o, n)).collect();
+        // siblings share date-then-name order: Alpha, Beta, pic.jpg
+        assert_eq!(map["Alpha"], "Day_20250730 001");
+        assert_eq!(map["Beta"], "Day_20250730 002");
+        assert_eq!(map["pic.jpg"], "Day_20250730 003.jpg");
+    }
+
+    #[test]
+    fn folders_recursive_are_deepest_first_and_undo_restores() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let trip = root.join("Trip");
+        let inner = trip.join("Raw");
+        fs::create_dir_all(&inner).unwrap();
+        let t = SystemTime::UNIX_EPOCH + Duration::from_secs(JUL_30);
+        fs::File::open(&trip).unwrap().set_modified(t).unwrap();
+        fs::File::open(&inner).unwrap().set_modified(t).unwrap();
+        touch(&inner.join("pic.jpg"), JUL_30);
+        touch(&root.join("notes.txt"), JUL_30);
+        let mut s = types_only(QuickSettings::default());
+        s.folders = true;
+        s.images = true;
+        s.documents = true;
+        s.include_subfolders = true;
+        s.prefix = "X_".into();
+        let plan = plan_in(root, &s);
+        let files: Vec<_> = plan.items.iter().filter(|i| !i.is_dir).map(|i| i.original_name()).collect();
+        assert!(files.iter().any(|n| n == "pic.jpg"));
+        assert!(files.iter().any(|n| n == "notes.txt"));
+        let dirs: Vec<_> = plan.items.iter().filter(|i| i.is_dir).map(|i| i.source.clone()).collect();
+        assert_eq!(dirs.len(), 2);
+        // deepest first: Raw before Trip
+        assert!(dirs[0].ends_with("Raw"), "{dirs:?}");
+        assert!(dirs[1].ends_with("Trip"), "{dirs:?}");
+
+        let cancel = AtomicBool::new(false);
+        let rep = crate::ops::execute_with(&plan, &cancel, &mut |_, _, _| {}, true);
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        assert!(!trip.exists());
+        assert!(!inner.exists());
+        // A file and both folders were renamed
+        assert!(rep.moved >= 3);
+        let log = rep.undo_log.expect("undo log");
+        let undone = crate::ops::undo_with(&log, &mut |_, _| {}, true);
+        assert!(undone.errors.is_empty(), "{:?}", undone.errors);
+        assert!(trip.is_dir(), "Trip folder should be restored");
+        assert!(inner.is_dir(), "Raw folder should be restored");
+        assert!(inner.join("pic.jpg").is_file(), "file inside should be restored");
+        assert!(root.join("notes.txt").is_file());
+    }
+
     #[test]
     fn default_settings_are_opt_in_safe() {
         let s = QuickSettings::default();
@@ -740,6 +1156,7 @@ mod tests {
         assert_eq!(s.template, DEFAULT_TEMPLATE);
         assert_eq!(s.counter, CounterMode::Folder);
         assert!(s.images && s.videos && !s.audio);
+        assert!(!s.everything && !s.folders && !s.documents && !s.custom);
         assert!(!s.include_subfolders);
         assert_eq!(s.fallback, Fallback::Modified);
     }

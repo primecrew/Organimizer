@@ -37,7 +37,7 @@ Four tabs sit under the header:
 - **Organize** — the PhotoSorter pipeline: rename rules, then optional date folders. See [Organize](organize.md).
 - **Movies & TV** — scan a folder of movies or episodes, check proposals, then rename in place or build the media-server folders. See [Movies & TV](movies-and-tv.md).
 - **Game Screenshots** — scan a folder of Steam screenshots, check the game names and new file names, then rename in place or sort into date-prefixed game folders (default `2026_11 GameName`). **Game catalog…** lists every cached game even when no folder is scanned. See [Game Screenshots](game-screenshots.md).
-- **Quick rename** — rename a mixed folder of photos, videos and (optionally) audio in place, with a prefix such as `My Crap From_` and a date / counter template. See [Quick rename](quick-rename.md).
+- **Quick rename** — rename a mixed folder of photos, videos, documents and (optionally) other types in place, with a prefix such as `My Crap From_` and a date / counter template. See [Quick rename](quick-rename.md).
 
 ![The Organize tab after choosing a folder. Browse, Recent and Favorites are at the top, the rule list in the middle, date-folder options under step 3, and a live preview of current and new names at the bottom.](images/organize-tab.png)
 
@@ -71,7 +71,7 @@ Nothing is overwritten or deleted. If a new name is already taken, Organimizer a
 
 1. Click the **Quick rename** tab.
 2. Choose a folder of mixed files (random photo names, UUID-named videos, voice clips, …).
-3. Leave **Images** and **Videos** on. Tick **Audio** if the folder also has wav / mp3 / flac and similar.
+3. Leave **Images** and **Video** on. Tick **Audio**, **Documents**, **Folders**, **Everything** or **Custom** if you need those types.
 4. Type a prefix if you want one (`My Crap From_`) and keep or edit the template (default `{YYYY}{MM}{DD} {n:3}`).
 5. Check the live preview. Click **Apply** and confirm. Files are renamed in place; **Undo last run** puts the original names back.
 

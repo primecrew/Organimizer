@@ -7,8 +7,8 @@ use super::*;
 use organimizer::date_source::Fallback;
 use organimizer::filetypes::Filter;
 use organimizer::quick_rename::{
-    CounterMode, DEFAULT_TEMPLATE, ILLEGAL_CHARS_HELP, TOKEN_LEGEND, build_plan, check_template, example_name,
-    media_filter,
+    CounterMode, DEFAULT_TEMPLATE, ILLEGAL_CHARS_HELP, TOKEN_LEGEND, build_plan, check_template, collect_folders,
+    example_name, file_filter,
 };
 use organimizer::settings::push_recent;
 use std::sync::mpsc;
@@ -89,12 +89,17 @@ impl App {
 
     fn quick_scan_sig(&self) -> String {
         format!(
-            "{:?}|{}|{}|{}|{}|{:?}",
+            "{:?}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{:?}",
             self.s.quick.source_trimmed(),
             self.s.quick.include_subfolders,
             self.s.quick.images,
             self.s.quick.videos,
             self.s.quick.audio,
+            self.s.quick.everything,
+            self.s.quick.folders,
+            self.s.quick.documents,
+            self.s.quick.custom,
+            self.s.quick.custom_extensions,
             self.s.blacklist.entries
         )
     }
@@ -184,7 +189,7 @@ impl App {
         if self.s.quick.source_trimmed().is_empty() || !root.is_dir() || self.blocked_reason(&root).is_some() {
             return;
         }
-        if !self.s.quick.images && !self.s.quick.videos && !self.s.quick.audio {
+        if !self.s.quick.selects_anything() {
             return;
         }
         let Some(t) = self.quick.changed_at else { return };
@@ -216,7 +221,7 @@ impl App {
             self.status = self.quick.status.clone();
             return;
         }
-        let filter = media_filter(self.s.quick.images, self.s.quick.videos, self.s.quick.audio);
+        let filter = file_filter(&self.s.quick);
         let blacklist = self.s.blacklist.clone();
         let recursive = self.s.quick.include_subfolders;
         let settings = self.s.quick.clone();
@@ -232,15 +237,19 @@ impl App {
                 Some(c) => c,
                 None => {
                     let mut t = Ticker::new();
-                    let res = scan::scan_filtered(&root, recursive, &filter, &blacklist, &cancel, &mut |n, dir| {
-                        if t.due() {
-                            let _ = tx.send(QuickMsg::Progress {
-                                text: format!("Scanning… {n} files found — {}", dir.display()),
-                                frac: 0.0,
-                            });
-                            ctx.request_repaint();
-                        }
-                    });
+                    let res = if settings.selects_files() {
+                        scan::scan_filtered(&root, recursive, &filter, &blacklist, &cancel, &mut |n, dir| {
+                            if t.due() {
+                                let _ = tx.send(QuickMsg::Progress {
+                                    text: format!("Scanning… {n} files found — {}", dir.display()),
+                                    frac: 0.0,
+                                });
+                                ctx.request_repaint();
+                            }
+                        })
+                    } else {
+                        scan::ScanResult::default()
+                    };
                     ScanCache {
                         sig: if cancel.load(Ordering::Relaxed) { String::new() } else { scan_sig },
                         files: Arc::new(res.files),
@@ -253,8 +262,13 @@ impl App {
                     }
                 }
             };
+            let folder_list = if settings.folders {
+                collect_folders(&root, recursive, &blacklist, &cancel)
+            } else {
+                Vec::new()
+            };
             let mut t = Ticker::new();
-            let plan = build_plan(&root, &sc.files, &settings, &date, &cancel, &mut |i, n| {
+            let plan = build_plan(&root, &sc.files, &folder_list, &settings, &date, &cancel, &mut |i, n| {
                 if t.due() {
                     let _ = tx.send(QuickMsg::Progress {
                         text: format!("Planning {i} / {n}"),
@@ -414,7 +428,7 @@ impl App {
 
     fn quick_setup(&mut self, ui: &mut egui::Ui) {
         let fs = self.s.font_size;
-        let default_h = (fs * 28.0).min(ui.available_height() * 0.58).max(fs * 10.0);
+        let default_h = (fs * 32.0).min(ui.available_height() * 0.62).max(fs * 10.0);
         let panel = egui::Panel::top("quick-setup").resizable(true).default_size(default_h).min_size(fs * 4.0);
         panel.show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -466,33 +480,64 @@ impl App {
             }
             ui.horizontal(|ui| {
                 ui.checkbox(&mut self.s.quick.include_subfolders, "Include subfolders").on_hover_text(
-                    "Off (default): only the files directly in this folder. On: also every subfolder; \
-                     each file is still renamed in place, with its own counter per folder.",
+                    "Off (default): only the files (and, if Folders is ticked, the folders) directly in this folder.                      On: also every subfolder; files are renamed in place. Subfolders themselves are only renamed                      when Folders is ticked (deepest first).",
                 );
                 ui.separator();
-                ui.label("Include");
+                ui.label("Types");
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut self.s.quick.everything, "Everything").on_hover_text(
+                    "All files with an extension, except protected names (programs, Organimizer.ini, undo logs, desktop.ini, Thumbs.db, steam-games.json, …). Does not include folders — tick Folders for that.",
+                );
+                ui.checkbox(&mut self.s.quick.folders, "Folders").on_hover_text(
+                    "Rename the subfolders themselves (direct children of the chosen folder). Turn on Include subfolders to also rename deeper folders, deepest first. Date comes from the folder's modified time; {type} is folder and {ext} is empty.",
+                );
+                ui.checkbox(&mut self.s.quick.audio, "Audio").on_hover_text(
+                    "Audio files (wav, mp3, flac, m4a, aac, ogg, opus, wma, aiff, …). Off by default.",
+                );
+                ui.checkbox(&mut self.s.quick.videos, "Video").on_hover_text(
+                    "Video files (mp4, mov, mkv, …). On by default.",
+                );
                 ui.checkbox(&mut self.s.quick.images, "Images").on_hover_text(
                     "Photos and other image types (jpg, png, heic, RAW, …). On by default.",
                 );
-                ui.checkbox(&mut self.s.quick.videos, "Videos").on_hover_text(
-                    "Video files (mp4, mov, mkv, …). On by default.",
+                ui.checkbox(&mut self.s.quick.documents, "Documents").on_hover_text(
+                    "rtf, doc, docx, txt, pdf, odt and md. Off by default.",
                 );
-                ui.checkbox(&mut self.s.quick.audio, "Audio").on_hover_text(
-                    "Audio files (wav, mp3, flac, m4a, aac, ogg, opus, wma, aiff, …). Off by default, so a folder of photos and videos is unchanged until you tick this.",
+                ui.checkbox(&mut self.s.quick.custom, "Custom").on_hover_text(
+                    "Only the extensions you type next to this box. The Organize tab's custom list is not used here.",
                 );
             });
-            if !self.s.quick.images && !self.s.quick.videos && !self.s.quick.audio {
+            if self.s.quick.custom {
+                ui.horizontal(|ui| {
+                    ui.label("Custom extensions");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.s.quick.custom_extensions)
+                            .hint_text("zip, rar, nfo")
+                            .desired_width((ui.available_width()).max(160.0)),
+                    );
+                });
+            }
+            if !self.s.quick.selects_anything() {
                 ui.label(
-                    RichText::new("Tick at least one media type — non-media files are never touched.")
+                    RichText::new("Tick at least one type.")
                         .color(amber())
                         .small(),
                 );
+            } else if self.s.quick.includes_non_media() {
+                ui.label(
+                    RichText::new(
+                        "Non-media types are selected — documents, folders or other files you ticked will be renamed. Hidden/system files, Organimizer.exe, its ini, undo logs, the app docs folder, steam-games.json, desktop.ini and Thumbs.db are still skipped.",
+                    )
+                    .color(amber())
+                    .small(),
+                );
             } else {
-                let filter = media_filter(self.s.quick.images, self.s.quick.videos, self.s.quick.audio);
+                let filter = file_filter(&self.s.quick);
                 if let Filter::Exts(v) = &filter {
                     ui.label(
                         RichText::new(format!(
-                            "{} media types — documents, archives and other files are never touched",
+                            "{} media types — tick Documents, Folders, Everything or Custom to include other files",
                             v.len()
                         ))
                         .weak()
@@ -500,6 +545,13 @@ impl App {
                     )
                     .on_hover_text(v.join(", "));
                 }
+            }
+            if self.s.quick.everything {
+                ui.label(
+                    RichText::new("Everything includes all files with an extension (not folders). Tick Folders to also rename subfolders.")
+                        .weak()
+                        .small(),
+                );
             }
         });
     }

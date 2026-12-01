@@ -4,18 +4,38 @@ The **Quick rename** tab is a simple way to rename a mixed folder in place: rand
 
 It does not replace the [Organize](organize.md) tab. Organize still has the full rename-rule editor and optional date folders; Quick rename never moves files into new folders.
 
-![The Quick rename tab in dark mode, with a prefix, date template and a live preview of mixed photos, videos and audio.](images/quick-rename.png)
+![The Quick rename tab in dark mode, with a prefix, date template, Everything-style type checkboxes and a live preview that includes a folder and a text file.](images/quick-rename.png)
 
 ## A first run
 
 1. Click the **Quick rename** tab.
 2. Choose the folder (Browse…, paste a path, or drop the folder on the window). Only that folder is scanned unless you tick **Include subfolders**.
-3. Tick the media types to include: **Images** and **Videos** are on by default; **Audio** (wav, mp3, flac, m4a, aac, ogg, opus, wma, aiff and similar) is off until you tick it. Documents, archives and other non-media files are never touched. The Organize tab keeps its own type picker and custom extension list; those are not used here.
+3. Tick the types to include, in the same spirit as Everything (voidtools): **Everything**, **Folders**, **Audio**, **Video**, **Images**, **Documents**, and **Custom**. **Images** and **Video** are on by default; the others are off, so a folder of photos and videos behaves as before. A visible note appears when you tick a non-media type.
 4. Type a **Prefix** if you want one, for example `My Crap From_`. Leave it empty for no prefix.
 5. Keep or edit the **Template**. The default is `{YYYY}{MM}{DD} {n:3}`. With that prefix, a photo taken on 30 July 2025 becomes `My Crap From_20250730 001.jpg`.
 6. Choose a **Counter**: one sequence for the folder (files sorted by date, then name), or restart at 001 each calendar day. The width of `{n:3}` is a minimum and grows past 999 (`1000`, `1001`, …).
 7. Check the live preview (current name, new name, date and its source). Nothing is renamed until you click **Apply** and confirm.
 8. **Undo last run** puts the original names back. An undo log is written first, same as on the other tabs. **Keep original dates** (on by default) is the same option as everywhere else.
+
+## Types
+
+The type row is a set of checkboxes, similar to the type filter in Everything by voidtools. You can tick more than one and run again for another type if you prefer.
+
+| Type | What it includes | Default |
+| --- | --- | --- |
+| **Everything** | Every file with an extension, except protected names. Does **not** include folders — tick **Folders** for that. | Off |
+| **Folders** | The subfolders themselves (direct children of the chosen folder). Turn on **Include subfolders** to also rename deeper folders, deepest first. The date is the folder's modified time; `{type}` is `folder` and `{ext}` is empty. | Off |
+| **Audio** | wav, mp3, flac, m4a, aac, ogg, opus, wma, aiff and similar | Off |
+| **Video** | mp4, mov, mkv and similar | On |
+| **Images** | jpg, png, heic, RAW and similar | On |
+| **Documents** | rtf, doc, docx, txt, pdf, odt, md | Off |
+| **Custom** | Only the extensions you type in the box (for example `zip, rar`). The Organize tab's custom list is not used here. | Off |
+
+Hidden and system files are always skipped, as are the app's own files: `Organimizer.exe`, `Organimizer.ini`, undo logs (`Organimizer-undo-*.json`), the packaged `docs` folder next to the exe, `steam-games.json`, `desktop.ini` and `Thumbs.db`. Programs and scripts (`.exe`, `.dll`, `.bat`, …) are never touched.
+
+When **Folders** is on together with file types (and **Include subfolders** is on), files are renamed first and folders last, so an undo log can put folder names back first and then the files inside them.
+
+The Organize tab keeps its own type picker; this list applies only to Quick rename.
 
 ## Prefix
 
@@ -47,7 +67,7 @@ The template uses the same token style as [Game Screenshots](game-screenshots.md
 | `{n:3}` | counter with a minimum width of 3 (grows past 999) | `001`, then `1000` |
 | `{n:4}` | same, minimum width 4 | `0001` |
 | `{name}` | original file name without the extension | `KX3D5` |
-| `{type}` | `photo`, `video` or `audio` | `photo` |
+| `{type}` | `photo`, `video`, `audio`, `document`, `folder` or `file` | `photo` |
 | `{ext}` | original extension, no dot | `jpg` |
 
 Unknown `{...}` text is kept as written. An empty template uses the default `{YYYY}{MM}{DD} {n:3}`.
@@ -68,6 +88,8 @@ Prefix `My Crap From_`, template `{YYYY}{MM}{DD} {n:3}`:
 | `image.jpg` (same day) | `My Crap From_20250730 002.jpg` |
 | `a1b2c3d4-....mp4` (31 July 2025) | `My Crap From_20250731 003.mp4` |
 | `clone_voice_1.wav` (only if Audio is ticked) | `My Crap From_20250730 004.wav` |
+| `notes.txt` (only if Documents or Everything is ticked) | `My Crap From_20250730 005.txt` |
+| folder `Trip` (only if Folders is ticked) | `My Crap From_20250730 006` |
 
 Prefix empty, template `{name}_{type}_{YYYY}-{MM}-{DD}`:
 
