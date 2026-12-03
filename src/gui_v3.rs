@@ -5,6 +5,7 @@
 use super::*;
 use organimizer::blacklist::{self, Blacklist};
 use organimizer::favorites::{self, Favorites};
+use organimizer::opensubtitles::{self, Offer as OsOffer};
 use organimizer::plex::{self, Confidence, ExtraKind, Kind, PlexMode};
 use organimizer::settings::push_recent;
 use organimizer::tmdb;
@@ -45,6 +46,18 @@ pub(super) enum PlexMsg {
         language: String,
         results: Vec<(u32, Result<Vec<tmdb::Episode>, String>)>,
     },
+    OsFound {
+        offers: Vec<OsOffer>,
+        errors: Vec<(PathBuf, String)>,
+        cancelled: bool,
+    },
+    OsDownloaded {
+        created: usize,
+        errors: Vec<(PathBuf, String)>,
+        quota: Option<opensubtitles::Quota>,
+        log: Option<PathBuf>,
+        cancelled: bool,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -53,6 +66,8 @@ pub(super) enum PlexJob {
     Apply,
     Undo,
     Lookup,
+    OsSearch,
+    OsDownload,
 }
 
 pub(super) struct PlexWorker {
@@ -116,6 +131,10 @@ pub(super) struct PlexState {
     /// Shows confirmed on TMDB this session, so episode titles can be filled
     /// later (checkbox turned on, or another season of the same show).
     pub confirmed_shows: Vec<(u64, String, Option<u16>)>,
+    /// Preview of OpenSubtitles matches (Find missing subtitles).
+    pub os_offers: Vec<OsOffer>,
+    pub os_quota: Option<opensubtitles::Quota>,
+    pub os_errors: Vec<(PathBuf, String)>,
 }
 
 impl PlexState {
@@ -124,7 +143,10 @@ impl PlexState {
     }
     /// Apply / Undo running: files are being moved.
     pub fn moving(&self) -> bool {
-        matches!(self.worker.as_ref().map(|w| w.kind), Some(PlexJob::Apply | PlexJob::Undo))
+        matches!(
+            self.worker.as_ref().map(|w| w.kind),
+            Some(PlexJob::Apply | PlexJob::Undo | PlexJob::OsSearch | PlexJob::OsDownload)
+        )
     }
 }
 
@@ -864,6 +886,8 @@ impl App {
                     self.plex.root = Some(root);
                     self.plex.scanned_mode = mode;
                     self.plex.fixes.clear();
+                    self.plex.os_offers.clear();
+                    self.plex.os_errors.clear();
                     self.plex.rows = rows;
                     self.plex.skipped = skipped;
                     self.plex.errors = errors;
@@ -937,6 +961,43 @@ impl App {
                     self.plex_after_disk_change();
                     finished = true;
                 }
+                PlexMsg::OsFound { offers, errors, cancelled } => {
+                    let n = offers.len();
+                    self.plex.os_offers = offers;
+                    self.plex.os_errors = errors;
+                    let miss = self.plex.os_errors.len();
+                    let partial = if cancelled { " (canceled: partial)" } else { "" };
+                    self.plex.status = if n == 0 && miss == 0 {
+                        format!("No missing subtitles found on OpenSubtitles.{partial}")
+                    } else if n == 0 {
+                        format!("OpenSubtitles found no match for {miss} video(s).{partial}")
+                    } else {
+                        format!(
+                            "OpenSubtitles: {n} subtitle(s) ready. Untick any you do not want, then Download.{partial}"
+                        )
+                    };
+                    if miss > 0 && n > 0 {
+                        self.plex.status.push_str(&format!(" {miss} had no match or an error."));
+                    }
+                    finished = true;
+                }
+                PlexMsg::OsDownloaded { created, errors, quota, log, cancelled } => {
+                    self.plex.os_errors = errors;
+                    self.plex.os_quota = quota.clone();
+                    let q = quota.and_then(|q| q.summary()).unwrap_or_default();
+                    let qbit = if q.is_empty() { String::new() } else { format!(" {q}.") };
+                    let partial = if cancelled { " (canceled)" } else { "" };
+                    let undo = if log.is_some() { " Undo deletes only the files just downloaded." } else { "" };
+                    self.plex.status = format!(
+                        "Downloaded {created} subtitle(s){partial}.{qbit}{undo}"
+                    );
+                    if !self.plex.os_errors.is_empty() {
+                        self.plex.status.push_str(&format!(" {} problem(s).", self.plex.os_errors.len()));
+                    }
+                    self.plex.os_offers.clear();
+                    self.plex_after_disk_change();
+                    finished = true;
+                }
                 PlexMsg::Matches { row, kind, result } => {
                     match result {
                         Ok(list) if list.is_empty() => {
@@ -992,6 +1053,7 @@ impl App {
     fn plex_after_disk_change(&mut self) {
         self.plex.rows.clear();
         self.plex.fixes.clear();
+        self.plex.os_offers.clear();
         self.plex.plan = None;
         self.plex.selected = None;
         self.plex.undo_cache.0 = "\0".into();
@@ -1054,6 +1116,389 @@ impl App {
             let _ = tx.send(PlexMsg::Undone(rep));
         }));
     }
+
+    fn plex_os_search(&mut self, ctx: &egui::Context) {
+        if self.plex.busy() || self.locked() {
+            return;
+        }
+        if !self.s.plex.opensubtitles_enabled {
+            self.dialog = Some(Dialog::Message {
+                title: "OpenSubtitles is off".into(),
+                text: "Turn on Find missing subtitles in Tools › Options and paste your own API key first.".into(),
+            });
+            return;
+        }
+        let key = self.s.plex.opensubtitles_api_key.trim().to_string();
+        if key.is_empty() {
+            self.dialog = Some(Dialog::Message {
+                title: "OpenSubtitles API key missing".into(),
+                text: "Paste your OpenSubtitles API key in Tools › Options, under the OpenSubtitles group (the field labelled “Your OpenSubtitles API key”). Get a free key at opensubtitles.com/en/consumers.".into(),
+            });
+            return;
+        }
+        if self.plex.plan_dirty {
+            self.plex_rebuild_plan();
+        }
+        let Some(plan) = self.plex.plan.clone() else {
+            self.plex.status = "Scan a folder first.".into();
+            return;
+        };
+        let langs = opensubtitles::parse_languages(&self.s.plex.opensubtitles_languages);
+        let missing: Vec<usize> = opensubtitles::videos_missing_subtitles(&self.plex.rows, &plan, &langs)
+            .into_iter()
+            .map(|(i, _)| i)
+            .collect();
+        if missing.is_empty() {
+            self.plex.os_offers.clear();
+            self.plex.os_errors.clear();
+            self.plex.status = "Every video already has a sidecar subtitle in your preferred language(s).".into();
+            return;
+        }
+        #[cfg(not(feature = "net"))]
+        {
+            let _ = (ctx, key, plan, langs, missing);
+            self.dialog = Some(Dialog::Message {
+                title: "OpenSubtitles unavailable".into(),
+                text: "This build was compiled without network support.".into(),
+            });
+            return;
+        }
+        #[cfg(feature = "net")]
+        {
+            let rows = self.plex.rows.clone();
+            let include_sdh = self.s.plex.opensubtitles_include_sdh;
+            let user = self.s.plex.opensubtitles_username.clone();
+            let pass = self.s.plex.opensubtitles_password.clone();
+            let n = missing.len();
+            self.plex.status = format!("Searching OpenSubtitles for {n} video(s)…");
+            self.plex.os_offers.clear();
+            self.plex.os_errors.clear();
+            self.plex.worker = Some(spawn_plex(ctx, PlexJob::OsSearch, move |tx, cancel, ctx| {
+                use organimizer::opensubtitles::net;
+                let mut token: Option<String> = None;
+                let mut host: Option<String> = None;
+                if !user.trim().is_empty() && !pass.is_empty() {
+                    match net::login(&key, &user, &pass) {
+                        Ok(info) => {
+                            token = Some(info.token);
+                            host = info.base_host;
+                        }
+                        Err(e) => {
+                            let _ = tx.send(PlexMsg::Progress {
+                                text: format!("Login failed, searching with the API key only: {e}"),
+                                frac: 0.0,
+                            });
+                            ctx.request_repaint();
+                        }
+                    }
+                }
+                let token_ref = token.as_deref();
+                let _ = host; // search uses api_base; host is for downloads
+                let mut offers: Vec<OsOffer> = Vec::new();
+                let mut errors: Vec<(PathBuf, String)> = Vec::new();
+                let mut reserved = std::collections::HashSet::new();
+                for (k, idx) in missing.iter().enumerate() {
+                    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                        let _ = tx.send(PlexMsg::OsFound { offers, errors, cancelled: true });
+                        return;
+                    }
+                    let row = &rows[*idx];
+                    let name = row
+                        .source
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    let _ = tx.send(PlexMsg::Progress {
+                        text: format!("Searching {} / {n}  {name}", k + 1),
+                        frac: if n == 0 { 1.0 } else { k as f32 / n as f32 },
+                    });
+                    ctx.request_repaint();
+                    let hash = opensubtitles::moviehash(&row.source).ok();
+                    let a = &row.analysis;
+                    let query = {
+                        let mut q = opensubtitles::query_from_name(&a.title);
+                        if q.is_empty() {
+                            q = opensubtitles::query_from_name(&name);
+                        }
+                        if q.is_empty() { None } else { Some(q) }
+                    };
+                    let params = opensubtitles::search_params(
+                        hash.as_deref(),
+                        &langs,
+                        query.as_deref(),
+                        a.tmdb_id,
+                        None,
+                        a.season,
+                        a.episode,
+                    );
+                    match net::search(&key, token_ref, &params) {
+                        Ok(hits) => match opensubtitles::choose_best(&hits, &langs, include_sdh) {
+                            Some(hit) => {
+                                let Some((mut dir, stem)) =
+                                    opensubtitles::video_dest_stem_dir(&rows, &plan, *idx)
+                                else {
+                                    errors.push((row.source.clone(), "Cannot work out a destination name".into()));
+                                    continue;
+                                };
+                                if !dir.is_dir() {
+                                    if let Some(p) = row.source.parent() {
+                                        dir = p.to_path_buf();
+                                    }
+                                }
+                                let dest = opensubtitles::dest_for(
+                                    &dir,
+                                    &stem,
+                                    &hit.language,
+                                    hit.hearing_impaired && include_sdh,
+                                    &mut reserved,
+                                );
+                                offers.push(OsOffer {
+                                    video: row.source.clone(),
+                                    dest,
+                                    file_id: hit.file_id,
+                                    language: hit.language.clone(),
+                                    release: hit.release.clone(),
+                                    hash_match: hit.hash_match,
+                                    download_count: hit.download_count,
+                                    hearing_impaired: hit.hearing_impaired,
+                                    include: true,
+                                    moviehash: hash.clone().unwrap_or_default(),
+                                });
+                            }
+                            None => {
+                                errors.push((row.source.clone(), "No matching subtitle in your preferred language(s)".into()));
+                            }
+                        },
+                        Err(e) => errors.push((row.source.clone(), e)),
+                    }
+                }
+                let _ = tx.send(PlexMsg::OsFound { offers, errors, cancelled: false });
+            }));
+        }
+    }
+
+    fn plex_os_download(&mut self, ctx: &egui::Context) {
+        if self.plex.busy() || self.locked() {
+            return;
+        }
+        let wanted: Vec<OsOffer> = self.plex.os_offers.iter().filter(|o| o.include).cloned().collect();
+        if wanted.is_empty() {
+            self.plex.status = "No subtitles ticked to download.".into();
+            return;
+        }
+        let key = self.s.plex.opensubtitles_api_key.trim().to_string();
+        if key.is_empty() {
+            self.plex.status = "Paste your OpenSubtitles API key in Tools › Options first.".into();
+            return;
+        }
+        #[cfg(not(feature = "net"))]
+        {
+            let _ = (ctx, wanted, key);
+            self.dialog = Some(Dialog::Message {
+                title: "OpenSubtitles unavailable".into(),
+                text: "This build was compiled without network support.".into(),
+            });
+            return;
+        }
+        #[cfg(feature = "net")]
+        {
+            let user = self.s.plex.opensubtitles_username.clone();
+            let pass = self.s.plex.opensubtitles_password.clone();
+            let root = self.plex_root();
+            let n = wanted.len();
+            self.plex.status = format!("Downloading {n} subtitle(s)…");
+            self.plex.worker = Some(spawn_plex(ctx, PlexJob::OsDownload, move |tx, cancel, ctx| {
+                use organimizer::opensubtitles::net;
+                let mut token: Option<String> = None;
+                let mut host: Option<String> = None;
+                if !user.trim().is_empty() && !pass.is_empty() {
+                    match net::login(&key, &user, &pass) {
+                        Ok(info) => {
+                            token = Some(info.token);
+                            host = info.base_host;
+                        }
+                        Err(e) => {
+                            let _ = tx.send(PlexMsg::Progress {
+                                text: format!("Login failed, downloading with the API key only: {e}"),
+                                frac: 0.0,
+                            });
+                            ctx.request_repaint();
+                        }
+                    }
+                }
+                let token_ref = token.as_deref();
+                let host_ref = host.as_deref();
+                let mut created: Vec<PathBuf> = Vec::new();
+                let mut errors: Vec<(PathBuf, String)> = Vec::new();
+                let mut quota = None;
+                for (k, offer) in wanted.iter().enumerate() {
+                    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                        if !created.is_empty() {
+                            let log = ops::commit_created_files(&root, &created).ok();
+                            let _ = tx.send(PlexMsg::OsDownloaded {
+                                created: created.len(),
+                                errors,
+                                quota,
+                                log,
+                                cancelled: true,
+                            });
+                        } else {
+                            let _ = tx.send(PlexMsg::OsDownloaded {
+                                created: 0,
+                                errors,
+                                quota,
+                                log: None,
+                                cancelled: true,
+                            });
+                        }
+                        return;
+                    }
+                    let name = offer
+                        .video
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    let _ = tx.send(PlexMsg::Progress {
+                        text: format!("Downloading {} / {n}  {name}", k + 1),
+                        frac: if n == 0 { 1.0 } else { k as f32 / n as f32 },
+                    });
+                    ctx.request_repaint();
+                    if offer.dest.exists() {
+                        errors.push((offer.dest.clone(), "Destination already exists; nothing was overwritten".into()));
+                        continue;
+                    }
+                    if let Some(parent) = offer.dest.parent()
+                        && !parent.is_dir()
+                    {
+                        errors.push((offer.dest.clone(), "Destination folder does not exist".into()));
+                        continue;
+                    }
+                    match net::download_subtitle(&key, token_ref, offer.file_id, host_ref) {
+                        Ok((bytes, q)) => {
+                            quota = Some(q);
+                            let text = opensubtitles::normalize_utf8(&bytes);
+                            if !opensubtitles::is_subtitle_payload(text.as_bytes())
+                                && !opensubtitles::is_subtitle_payload(&bytes)
+                            {
+                                errors.push((
+                                    offer.dest.clone(),
+                                    "Downloaded file is not a text subtitle; nothing was saved".into(),
+                                ));
+                                continue;
+                            }
+                            match std::fs::write(&offer.dest, text.as_bytes()) {
+                                Ok(()) => created.push(offer.dest.clone()),
+                                Err(e) => errors.push((offer.dest.clone(), format!("Could not save: {e}"))),
+                            }
+                        }
+                        Err(e) => errors.push((offer.video.clone(), e)),
+                    }
+                }
+                let log = if created.is_empty() {
+                    None
+                } else {
+                    ops::commit_created_files(&root, &created).ok()
+                };
+                let _ = tx.send(PlexMsg::OsDownloaded {
+                    created: created.len(),
+                    errors,
+                    quota,
+                    log,
+                    cancelled: false,
+                });
+            }));
+        }
+    }
+
+    fn plex_os_preview(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        if self.plex.os_offers.is_empty() && self.plex.os_errors.is_empty() {
+            return;
+        }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Missing subtitles on OpenSubtitles").strong());
+            let n = self.plex.os_offers.iter().filter(|o| o.include).count();
+            let can = n > 0 && !self.plex.busy() && !self.locked() && self.s.plex.opensubtitles_enabled;
+            let r = ui.add_enabled(can, egui::Button::new(format!("Download {n}")));
+            if r.clicked() {
+                self.plex_os_download(ctx);
+            }
+            if ui.small_button("Clear list").clicked() {
+                self.plex.os_offers.clear();
+                self.plex.os_errors.clear();
+            }
+            if let Some(q) = self.plex.os_quota.as_ref().and_then(|q| q.summary()) {
+                ui.label(RichText::new(q).small());
+            }
+        });
+        ui.label(
+            RichText::new("Untick any row you do not want. Files are saved next to the video and never overwrite an existing file. Undo deletes only the files this download created.")
+                .weak()
+                .small(),
+        );
+        if !self.plex.os_offers.is_empty() {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("plex-os-offers")
+                    .max_height(self.s.font_size * 10.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        egui::Grid::new("plex-os-grid").striped(true).num_columns(6).show(ui, |ui| {
+                            ui.label(RichText::new("").small());
+                            ui.label(RichText::new("Video").small().strong());
+                            ui.label(RichText::new("Subtitle").small().strong());
+                            ui.label(RichText::new("Lang").small().strong());
+                            ui.label(RichText::new("Hash match").small().strong());
+                            ui.label(RichText::new("Downloads").small().strong());
+                            ui.end_row();
+                            for o in &mut self.plex.os_offers {
+                                ui.checkbox(&mut o.include, "");
+                                let v = o
+                                    .video
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy().into_owned())
+                                    .unwrap_or_else(|| o.video.display().to_string());
+                                ui.label(v);
+                                let sub = if o.release.trim().is_empty() {
+                                    o.dest
+                                        .file_name()
+                                        .map(|n| n.to_string_lossy().into_owned())
+                                        .unwrap_or_default()
+                                } else {
+                                    format!(
+                                        "{}  →  {}",
+                                        o.release,
+                                        o.dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+                                    )
+                                };
+                                ui.label(sub);
+                                let mut lang = o.language.clone();
+                                if o.hearing_impaired {
+                                    lang.push_str(" (SDH)");
+                                }
+                                ui.label(lang);
+                                if o.hash_match {
+                                    ui.label(RichText::new("yes").color(green()));
+                                } else {
+                                    ui.label(RichText::new("no").weak());
+                                }
+                                ui.label(format!("{}", o.download_count));
+                                ui.end_row();
+                            }
+                        });
+                    });
+            });
+        }
+        if !self.plex.os_errors.is_empty() {
+            ui.label(RichText::new("No match / problems").color(amber()).small());
+            for (p, e) in &self.plex.os_errors {
+                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
+                ui.label(RichText::new(format!("{name}: {e}")).small());
+            }
+        }
+        ui.add_space(4.0);
+    }
+
 
     /// TMDB auth if lookups are switched on and the key looks valid.
     pub(super) fn tmdb_auth(&self) -> Option<tmdb::Auth> {
@@ -1244,6 +1689,7 @@ impl App {
         }
         egui::CentralPanel::default_margins().show(ui, |ui| {
             self.lookup_strip(ui, ctx);
+            self.plex_os_preview(ui, ctx);
             self.plex_table(ui);
         });
     }
@@ -1442,6 +1888,55 @@ impl App {
                         self.open_options();
                     }
                 });
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("OpenSubtitles").strong());
+                    let key_ok = !self.s.plex.opensubtitles_api_key.trim().is_empty();
+                    match (self.s.plex.opensubtitles_enabled, key_ok) {
+                        (true, true) => {
+                            ui.label(
+                                RichText::new(format!(
+                                    "on ({})",
+                                    opensubtitles::masked(&self.s.plex.opensubtitles_api_key)
+                                ))
+                                .color(green()),
+                            );
+                        }
+                        (true, false) => {
+                            ui.label(RichText::new("switched on, but the API key is missing").color(amber()));
+                        }
+                        _ => {
+                            ui.label(RichText::new("off - nothing is sent until you turn this on in Options").weak());
+                        }
+                    }
+                    let scanned = self.plex.plan.is_some() && !self.plex.rows.is_empty();
+                    let can = self.s.plex.opensubtitles_enabled
+                        && key_ok
+                        && scanned
+                        && !self.plex.busy()
+                        && !self.locked();
+                    let tip = if !self.s.plex.opensubtitles_enabled {
+                        "Turn on Find missing subtitles in Tools > Options and paste your API key".to_string()
+                    } else if !key_ok {
+                        "Paste your OpenSubtitles API key in Tools > Options".into()
+                    } else if !scanned {
+                        "Scan a folder first".into()
+                    } else {
+                        "Search OpenSubtitles for videos that still have no sidecar subtitle".into()
+                    };
+                    let r = ui
+                        .add_enabled(can, egui::Button::new("Find missing subtitles"))
+                        .on_hover_text(&tip)
+                        .on_disabled_hover_text(&tip);
+                    if r.clicked() {
+                        self.plex_os_search(ctx);
+                    }
+                    if ui.small_button("Options…").on_hover_text("API key: Tools > Options, OpenSubtitles group").clicked() {
+                        self.open_options();
+                    }
+                    if let Some(q) = self.plex.os_quota.as_ref().and_then(|q| q.summary()) {
+                        ui.label(RichText::new(q).small());
+                    }
+                });
             });
             ui.add_space(4.0);
         });
@@ -1454,9 +1949,15 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("3").strong().color(accent(ui)));
                 if self.plex.moving() {
-                    let apply = matches!(self.plex.worker.as_ref().map(|w| w.kind), Some(PlexJob::Apply));
-                    let label = if apply { "⏹ Cancel" } else { "Undo running…" };
-                    if ui.add_enabled(apply, egui::Button::new(label).min_size(Vec2::new(160.0, h))).clicked()
+                    let kind = self.plex.worker.as_ref().map(|w| w.kind);
+                    let cancellable = matches!(kind, Some(PlexJob::Apply | PlexJob::OsSearch | PlexJob::OsDownload));
+                    let label = match kind {
+                        Some(PlexJob::Apply) => "⏹ Cancel",
+                        Some(PlexJob::OsSearch) => "⏹ Cancel search",
+                        Some(PlexJob::OsDownload) => "⏹ Cancel download",
+                        _ => "Undo running…",
+                    };
+                    if ui.add_enabled(cancellable, egui::Button::new(label).min_size(Vec2::new(160.0, h))).clicked()
                         && let Some(w) = &self.plex.worker
                     {
                         w.cancel.store(true, Ordering::Relaxed);

@@ -29,7 +29,8 @@ LEGACY_EXE="PhotoSorter.exe"
 LEGACY_MARKER="PhotoSorter.installed"
 LEGACY_INI="PhotoSorter.ini"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-VERSION4="$VERSION.0"
+# NSIS VIProductVersion must be numeric x.y.z.w; strip a -test / -rc suffix.
+VERSION4="$(echo "$VERSION" | sed 's/-.*//').0"
 DOC_DIR="dist/v$VERSION"
 grep -q "pub const PUBLISHER: &str = \"$PUBLISHER\"" src/about.rs || { echo "PUBLISHER differs from src/about.rs" >&2; exit 1; }
 grep -q "pub const INSTALLED_MARKER: &str = \"$MARKER\"" src/settings.rs || { echo "MARKER differs from src/settings.rs" >&2; exit 1; }

@@ -155,6 +155,16 @@ Emptied `Subs` folders are left in place. If a folder would be empty after the m
 
 Turn **Move subtitles next to videos** off to keep Rename-only subtitles in their own folder (only the file name changes).
 
+## Find missing subtitles (experimental, 3.1.5-test)
+
+When a video still has no sidecar after the pickup above, you can optionally search [OpenSubtitles](https://www.opensubtitles.com/). This is **off** until you turn it on.
+
+1. Get a free API key and paste it in **Tools › Options**, in the **OpenSubtitles** group, in the field labelled **Your OpenSubtitles API key**. See [Finding missing subtitles on OpenSubtitles](opensubtitles.md) for the exact steps.
+2. Scan the folder as usual, then click **Find missing subtitles** on the Movies & TV tab.
+3. Check the preview (video, chosen subtitle, language, hash match, download count), untick any rows you do not want, and click **Download**.
+
+Files are saved next to the video as `<video>.<lang>[.sdh].srt` and never overwrite an existing file. Undo deletes only the files that download created. The remaining daily quota is shown when the API reports it. Nothing is sent to the network until you enable the option and click Find.
+
 Language tags already on a sidecar next to the video (`.en` or `.eng`) are kept.
 
 `forced` is for foreign-language lines only. `sdh` or `cc` is for subtitles for the deaf and hard of hearing.
@@ -171,4 +181,4 @@ If two files of the same language still cannot be told apart, the second uses th
 
 **Undo last run** moves everything back, including folder-name fixes, and restores those file dates when the option is on. It asks you to confirm first, the same way Apply does.
 
-Next: [Looking up titles on TMDB](lookup.md)
+Next: [Looking up titles on TMDB](lookup.md) · [Finding missing subtitles on OpenSubtitles](opensubtitles.md)

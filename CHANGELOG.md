@@ -4,6 +4,28 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.1.5-test – Find missing subtitles (branch `feature/opensubtitles`, experimental)
+- Opt-in **Find missing subtitles** on the Movies & TV tab, using the
+  official OpenSubtitles REST API (`https://api.opensubtitles.com/api/v1`).
+  Off by default: nothing is sent until you turn it on in Tools › Options,
+  paste **your own** API key, and click Find.
+- Searches only videos that still have no sidecar in your preferred
+  language(s) after the existing subtitle pickup. The moviehash (file size
+  plus 64-bit sums of the first and last 64 KB) is tried first, with title,
+  TMDB id and `SxxExx` as fallbacks. Preferred language(s) default to `en`;
+  SDH / HI is optional.
+- Preview lists the video, chosen subtitle, language, hash-match (yes/no)
+  and download count. Untick rows, then Download. Files are saved next to
+  the video as `<video>.<lang>[.sdh].srt` and never overwrite (same
+  collision rules as 3.1.4). Undo deletes only the files this download
+  created. Remaining daily quota is shown when the API reports it.
+- The API key (and optional username / password for a download token) is
+  stored only in the local portable `Organimizer.ini`, never committed or
+  logged. HTTPS only, 2 MB download cap, payload must be a text subtitle
+  (SRT / VTT / ASS), saved as UTF-8, nothing is executed.
+- This is a test-labelled build on its own branch. It is not merged into
+  `v3-organimizer` or `master`, and it has no tag or GitHub release.
+
 ## 3.1.4 – Subtitle pickup on Movies & TV (branch `v3-organimizer`, not released yet)
 - **Move subtitles next to videos** (on by default) on the Movies & TV tab.
   `Subs` / `Subtitles` is not a Plex or Jellyfin standard; those apps want

@@ -19,15 +19,16 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 4. [Presets](presets.md): save and load rule chains and folder options, and what “Loads” means
 5. [Movies & TV](movies-and-tv.md): Rename only or Full sort, naming, folder fixes, Episode titles, subtitle pickup, amber and red rows, Apply and Undo
 6. [Looking up titles on TMDB](lookup.md): the optional online lookup, and how to get a free API key
-7. [Game Screenshots](game-screenshots.md): Steam screenshot names, game-name cache, templates, numbering, folders, Apply and Undo
-8. [Quick rename](quick-rename.md): prefix, template syntax, type selector, counters, preview, Apply and Undo
-9. [Options, safety and shortcuts](options.md): appearance, updates, Keep original dates, file types, portable or installed, what is never overwritten, keyboard shortcuts
+7. [Finding missing subtitles on OpenSubtitles](opensubtitles.md): experimental opt-in search, and how to get and paste an API key
+8. [Game Screenshots](game-screenshots.md): Steam screenshot names, game-name cache, templates, numbering, folders, Apply and Undo
+9. [Quick rename](quick-rename.md): prefix, template syntax, type selector, counters, preview, Apply and Undo
+10. [Options, safety and shortcuts](options.md): appearance, updates, Keep original dates, file types, portable or installed, what is never overwritten, keyboard shortcuts
 
 ## Opening this guide from the app
 
 **Help › User Guide** (or **F1**) opens this guide. The installer and the portable zip include a copy in the `docs` folder next to the program, so it works offline. Without that copy, the app opens the [online guide on GitHub](https://github.com/primecrew/Organimizer/blob/v3-organimizer/docs/guide/README.md).
 
-**Help › Movies & TV naming…** opens the [Movies & TV](movies-and-tv.md) chapter. **Help › Game Screenshots…** opens the [Game Screenshots](game-screenshots.md) chapter. The TMDB link in Options opens [Getting a TMDB API key](lookup.md#getting-a-tmdb-api-key).
+**Help › Movies & TV naming…** opens the [Movies & TV](movies-and-tv.md) chapter. **Help › Game Screenshots…** opens the [Game Screenshots](game-screenshots.md) chapter. The TMDB link in Options opens [Getting a TMDB API key](lookup.md#getting-a-tmdb-api-key). The OpenSubtitles link in Options opens [Finding missing subtitles on OpenSubtitles](opensubtitles.md).
 
 ![The Help menu open, with User Guide (F1) at the top, then Movies & TV naming, Check for updates, and About Organimizer.](images/help-menu.png)
 

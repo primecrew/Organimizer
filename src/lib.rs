@@ -25,7 +25,7 @@
 //! 8. 3.0: [`filetypes`] (type groups + files that are never touched),
 //!    [`blacklist`] (system folders that cannot be chosen or scanned),
 //!    [`favorites`], [`plex`] (movie / TV recognition and the Plex layout)
-//!    [`tmdb`] (optional online lookup), [`steam`] / [`game_template`] (game screenshots),
+//!    [`tmdb`] (optional online lookup), [`opensubtitles`] (optional subtitle download), [`steam`] / [`game_template`] (game screenshots),
 //!    [`quick_rename`] (Quick rename tab) and [`update`] (GitHub update check).
 
 pub mod about;
@@ -39,6 +39,7 @@ pub mod filename_date;
 pub mod filetypes;
 pub mod game_template;
 pub mod lookup;
+pub mod opensubtitles;
 pub mod ops;
 pub mod plan;
 pub mod plex;

@@ -215,6 +215,14 @@ struct OptionsDraft {
     tmdb_language: String,
     tmdb_id_tag: bool,
     show_key: bool,
+    os_enabled: bool,
+    os_api_key: String,
+    os_username: String,
+    os_password: String,
+    os_languages: String,
+    os_include_sdh: bool,
+    show_os_key: bool,
+    show_os_password: bool,
     check_for_updates: bool,
     keep_original_dates: bool,
 }
@@ -1767,6 +1775,14 @@ impl App {
             tmdb_language: self.s.plex.tmdb_language.clone(),
             tmdb_id_tag: self.s.plex.tmdb_id_tag,
             show_key: false,
+            os_enabled: self.s.plex.opensubtitles_enabled,
+            os_api_key: self.s.plex.opensubtitles_api_key.clone(),
+            os_username: self.s.plex.opensubtitles_username.clone(),
+            os_password: self.s.plex.opensubtitles_password.clone(),
+            os_languages: self.s.plex.opensubtitles_languages.clone(),
+            os_include_sdh: self.s.plex.opensubtitles_include_sdh,
+            show_os_key: false,
+            show_os_password: false,
             check_for_updates: self.s.check_for_updates,
             keep_original_dates: self.s.keep_original_dates,
         });
@@ -3684,10 +3700,19 @@ impl App {
             tmdb_language: self.s.plex.tmdb_language.clone(),
             tmdb_id_tag: self.s.plex.tmdb_id_tag,
             show_key: draft.show_key,
+            os_enabled: self.s.plex.opensubtitles_enabled,
+            os_api_key: self.s.plex.opensubtitles_api_key.clone(),
+            os_username: self.s.plex.opensubtitles_username.clone(),
+            os_password: self.s.plex.opensubtitles_password.clone(),
+            os_languages: self.s.plex.opensubtitles_languages.clone(),
+            os_include_sdh: self.s.plex.opensubtitles_include_sdh,
+            show_os_key: draft.show_os_key,
+            show_os_password: draft.show_os_password,
             check_for_updates: self.s.check_for_updates,
             keep_original_dates: self.s.keep_original_dates,
         };
         let mut open_lookup_guide = false;
+        let mut open_os_guide = false;
         let mut open_url: Option<&'static str> = None;
         let mut save = false;
         let mut close = false;
@@ -3874,6 +3899,70 @@ impl App {
                 });
                 ui.add_space(6.0);
 
+                options_group(ui, "OpenSubtitles (Movies & TV tab, experimental, optional)", |ui| {
+                    ui.checkbox(
+                        &mut draft.os_enabled,
+                        "Find missing subtitles on OpenSubtitles (needs internet and your own API key)",
+                    )
+                    .on_hover_text("Off: nothing is sent. On: Find missing subtitles on the Movies & TV tab searches after a scan.");
+                    ui.horizontal(|ui| {
+                        ui.label("Your OpenSubtitles API key");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut draft.os_api_key)
+                                .password(!draft.show_os_key)
+                                .desired_width(fs * 22.0)
+                                .hint_text("API key from opensubtitles.com/en/consumers"),
+                        );
+                        ui.checkbox(&mut draft.show_os_key, "Show");
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Username (optional)");
+                        ui.add(egui::TextEdit::singleline(&mut draft.os_username).desired_width(fs * 14.0).hint_text("for a higher daily allowance"));
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Password (optional)");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut draft.os_password)
+                                .password(!draft.show_os_password)
+                                .desired_width(fs * 14.0)
+                                .hint_text("stored only in Organimizer.ini"),
+                        );
+                        ui.checkbox(&mut draft.show_os_password, "Show");
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Preferred language(s)");
+                        ui.add(egui::TextEdit::singleline(&mut draft.os_languages).desired_width(fs * 8.0).hint_text("en"))
+                            .on_hover_text("Comma-separated language codes, e.g. en or en,de. Default: en");
+                    });
+                    ui.checkbox(&mut draft.os_include_sdh, "Include SDH / HI (subtitles for the deaf and hard of hearing)");
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new("No key yet? It is free:").small());
+                        if ui
+                            .link(RichText::new("How to get an OpenSubtitles API key (User Guide)").small())
+                            .on_hover_text("Opens the user guide at “Getting an OpenSubtitles API key”")
+                            .clicked()
+                        {
+                            open_os_guide = true;
+                        }
+                        ui.label(RichText::new("·").small());
+                        if ui
+                            .link(RichText::new("OpenSubtitles consumers page").small())
+                            .on_hover_text(organimizer::opensubtitles::CONSUMERS_URL)
+                            .clicked()
+                        {
+                            open_url = Some(organimizer::opensubtitles::CONSUMERS_URL);
+                        }
+                    });
+                    ui.label(
+                        RichText::new(
+                            "The key, username and password are stored only in Organimizer.ini on this PC, in plain text — do not share that file. They are sent only to api.opensubtitles.com (HTTPS). Nothing is sent until you turn this on, Save, and click Find missing subtitles. This is an experimental 3.1.5-test feature.",
+                        )
+                        .weak()
+                        .small(),
+                    );
+                });
+                ui.add_space(6.0);
+
                 options_group(ui, "Date detection", |ui| {
                     ui.label("Auto priority — used when Date source is “Auto”, and by the “Insert date” rule. First match wins; untick to skip a source.");
                     let n = draft.order_ui.len();
@@ -3937,6 +4026,9 @@ impl App {
         if open_lookup_guide {
             self.open_guide_page("lookup");
         }
+        if open_os_guide {
+            self.open_guide_page("opensubtitles");
+        }
         if let Some(u) = open_url
             && let Err(e) = desktop::open_known_url(u)
         {
@@ -3955,6 +4047,16 @@ impl App {
             self.s.extensions = draft.extensions.trim().to_string();
             self.s.check_for_updates = draft.check_for_updates;
             self.s.keep_original_dates = draft.keep_original_dates;
+            self.s.plex.opensubtitles_enabled = draft.os_enabled;
+            self.s.plex.opensubtitles_api_key = draft.os_api_key.trim().to_string();
+            self.s.plex.opensubtitles_username = draft.os_username.trim().to_string();
+            self.s.plex.opensubtitles_password = draft.os_password;
+            self.s.plex.opensubtitles_languages = if draft.os_languages.trim().is_empty() {
+                "en".into()
+            } else {
+                draft.os_languages.trim().to_string()
+            };
+            self.s.plex.opensubtitles_include_sdh = draft.os_include_sdh;
             self.order_ui = draft.order_ui;
             self.sync_order();
             self.save_settings();

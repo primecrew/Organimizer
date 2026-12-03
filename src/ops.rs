@@ -36,6 +36,10 @@ pub struct MoveRecord {
     /// pickup). Undo recreates the empty folder.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub remove_empty: bool,
+    /// 3.1.5-test: this file was created (an OpenSubtitles download).
+    /// Undo deletes only this path; it is never moved back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub delete_on_undo: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -296,6 +300,7 @@ pub fn execute_with(
                                 to: item.source.clone(),
                                 is_dir: true,
                                 remove_empty: true,
+                                delete_on_undo: false,
                             });
                             dirty += 1;
                         }
@@ -319,6 +324,7 @@ pub fn execute_with(
                         to: item.dest_path.clone(),
                         is_dir: true,
                         remove_empty: false,
+                        delete_on_undo: false,
                     });
                     dirty += 1;
                 }
@@ -377,7 +383,13 @@ pub fn execute_with(
                 if let Some(w) = out.date_warning {
                     report.warnings.push((dest.clone(), w));
                 }
-                log.moves.push(MoveRecord { from: item.source.clone(), to: dest, is_dir: false, remove_empty: false });
+                log.moves.push(MoveRecord {
+                    from: item.source.clone(),
+                    to: dest,
+                    is_dir: false,
+                    remove_empty: false,
+                    delete_on_undo: false,
+                });
                 dirty += 1;
             }
             Err(e) => report.errors.push((item.source.clone(), format!("Move failed: {e}"))),
@@ -398,6 +410,35 @@ pub fn execute_with(
         report.undo_log = None;
     }
     report
+}
+
+/// Write an undo log for files that were just created (OpenSubtitles
+/// downloads). Undo deletes only those paths; existing files are never
+/// listed. Returns the log path.
+pub fn commit_created_files(root: &Path, created: &[PathBuf]) -> io::Result<PathBuf> {
+    let log_path = new_log_path(root);
+    let moves: Vec<MoveRecord> = created
+        .iter()
+        .filter(|p| p.is_file())
+        .map(|p| MoveRecord {
+            from: p.clone(),
+            to: p.clone(),
+            is_dir: false,
+            remove_empty: false,
+            delete_on_undo: true,
+        })
+        .collect();
+    let log = UndoLog {
+        app: "Organimizer".into(),
+        version: 1,
+        started: now_local().format("%Y-%m-%d %H:%M:%S").to_string(),
+        root: root.to_path_buf(),
+        moves,
+        created_dirs: vec![],
+        finished: true,
+    };
+    write_log(&log_path, &log)?;
+    Ok(log_path)
 }
 
 fn list_undo_logs(dir: &Path) -> Vec<PathBuf> {
@@ -482,6 +523,17 @@ pub fn undo_with(log_path: &Path, progress: &mut dyn FnMut(usize, usize), keep_d
                 Ok(()) => report.restored += 1,
                 Err(e) => {
                     report.errors.push((m.to.clone(), format!("Folder name not restored: {e}")));
+                    remaining.push(m.clone());
+                }
+            }
+            continue;
+        }
+        if m.delete_on_undo {
+            match fs::remove_file(&m.to) {
+                Ok(()) => report.restored += 1,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => report.restored += 1,
+                Err(e) => {
+                    report.errors.push((m.to.clone(), format!("Downloaded subtitle not removed: {e}")));
                     remaining.push(m.clone());
                 }
             }
@@ -1129,4 +1181,25 @@ mod tests {
         let back = FileStamp::capture(&dest).unwrap();
         assert!(times_close(back.modified.unwrap(), t, Duration::from_secs(2)));
     }
+
+
+    #[test]
+    fn created_subtitle_is_deleted_on_undo_and_nothing_else() {
+        let d = tempfile::tempdir().unwrap();
+        let keep = d.path().join("keep.srt");
+        let made = d.path().join("Show - s01e01.en.srt");
+        std::fs::write(&keep, b"keep me").unwrap();
+        std::fs::write(&made, b"1\n00:00:01,000 --> 00:00:02,000\nHi\n").unwrap();
+        let log = commit_created_files(d.path(), &[made.clone()]).unwrap();
+        assert!(made.is_file());
+        let rep = undo(&log, &mut |_, _| {});
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        assert_eq!(rep.restored, 1);
+        assert!(!made.exists(), "undo must delete the file it created");
+        assert_eq!(std::fs::read_to_string(&keep).unwrap(), "keep me");
+        let rec: MoveRecord = serde_json::from_str(r#"{"from":"a","to":"b"}"#).unwrap();
+        assert!(!rec.delete_on_undo);
+
+    }
+
 }

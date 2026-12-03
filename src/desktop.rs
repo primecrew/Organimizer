@@ -177,11 +177,18 @@ pub fn reveal_file(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Web pages Organimizer may open: TMDB's home page and API settings
-/// (Getting a TMDB API key) and the online user guide on GitHub.
-/// Anything else is refused.
-pub const KNOWN_URLS: &[&str] =
-    &[crate::tmdb::WEBSITE, crate::tmdb::API_SETTINGS_URL, crate::tmdb::SIGNUP_URL, USER_GUIDE_URL];
+/// Web pages Organimizer may open: TMDB and OpenSubtitles pages used by
+/// Tools > Options, and the online user guide on GitHub. Anything else
+/// is refused.
+pub const KNOWN_URLS: &[&str] = &[
+    crate::tmdb::WEBSITE,
+    crate::tmdb::API_SETTINGS_URL,
+    crate::tmdb::SIGNUP_URL,
+    crate::opensubtitles::WEBSITE,
+    crate::opensubtitles::CONSUMERS_URL,
+    crate::opensubtitles::SIGNUP_URL,
+    USER_GUIDE_URL,
+];
 
 /// Open one of [`KNOWN_URLS`] in the default browser.
 pub fn open_known_url(url: &str) -> io::Result<()> {

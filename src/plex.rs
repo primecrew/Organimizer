@@ -152,7 +152,7 @@ pub struct Analysis {
 }
 
 impl Analysis {
-    fn new(kind: Kind) -> Self {
+    pub(crate) fn new(kind: Kind) -> Self {
         Analysis {
             kind,
             title: String::new(),
@@ -1296,7 +1296,7 @@ fn subtitle_file_name(video_stem: &str, tags: &[String], ext: &str) -> String {
 /// no distinguishing flag (`forced` / `sdh` / `cc`), the second uses the
 /// other official ISO code (`en` ↔ `eng`), which both servers parse as
 /// that language.
-fn unique_subtitle_name(
+pub(crate) fn unique_subtitle_name(
     dest_dir: &Path,
     video_stem: &str,
     tags: &[String],
@@ -1475,7 +1475,7 @@ fn pair_sub_idx(rows: &mut [Row], video_end: usize) {
 }
 
 /// Language / forced / SDH flags that are not a language code.
-fn is_sub_flag(tag: &str) -> bool {
+pub(crate) fn is_sub_flag(tag: &str) -> bool {
     matches!(tag, "sdh" | "cc" | "hi" | "forced" | "foreign" | "default")
 }
 

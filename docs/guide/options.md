@@ -48,6 +48,10 @@ The editable extension list for images, videos and the other groups, comma-separ
 
 On or off (off by default), your TMDB key (hidden; **Show** to check it), title language, whether to add `{tmdb-ID}` to the folder name, and a link to [Getting a TMDB API key](lookup.md#getting-a-tmdb-api-key). Details are on that page.
 
+### OpenSubtitles (experimental)
+
+On or off (**off** by default), **Your OpenSubtitles API key**, optional username and password, preferred language(s) (default `en`), and whether to include SDH / HI tracks. Paste the key in this group — that is the only place it is entered. A link opens [Finding missing subtitles on OpenSubtitles](opensubtitles.md). The values are stored only in `Organimizer.ini` on this PC, in plain text; do not share that file. Nothing is sent until you Save and click **Find missing subtitles** on the Movies & TV tab.
+
 ### Date detection
 
 The Auto priority order, used when Date source is **Auto** and by the **Insert date** rule. Move sources up or down; untick one to skip it (at least one stays on). First match wins.

@@ -47,9 +47,11 @@ impl Version {
         Version { major, minor, patch }
     }
 
-    /// This build (`CARGO_PKG_VERSION`).
+    /// This build (`CARGO_PKG_VERSION`). A test / pre-release suffix
+    /// (`3.1.5-test`) is ignored so the dotted version still parses.
     pub fn current() -> Option<Self> {
-        parse_tag(about::VERSION)
+        let v = about::VERSION.split('-').next().unwrap_or(about::VERSION);
+        parse_tag(v)
     }
 }
 
@@ -775,7 +777,8 @@ mod tests {
 
     #[test]
     fn current_version_parses() {
-        let v = Version::current().expect("CARGO_PKG_VERSION is semver");
-        assert_eq!(v, parse_tag(about::VERSION).unwrap());
+        let v = Version::current().expect("CARGO_PKG_VERSION is semver (suffix after '-' is ignored)");
+        let base = about::VERSION.split('-').next().unwrap();
+        assert_eq!(v, parse_tag(base).unwrap());
     }
 }

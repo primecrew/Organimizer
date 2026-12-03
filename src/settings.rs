@@ -74,6 +74,16 @@ pub struct PlexSettings {
     /// files) next to their video, named `<video>.<lang>[.sdh|.forced].ext`.
     /// On by default. Off keeps Rename-only subtitles in their own folder.
     pub pickup_subtitles: bool,
+    /// 3.1.5-test: opt-in OpenSubtitles search/download (off by default).
+    pub opensubtitles_enabled: bool,
+    /// The user's own OpenSubtitles API key. Stored only in this file.
+    pub opensubtitles_api_key: String,
+    pub opensubtitles_username: String,
+    pub opensubtitles_password: String,
+    /// Preferred language codes, comma-separated (default: en).
+    pub opensubtitles_languages: String,
+    /// Include SDH / HI tracks when choosing a subtitle.
+    pub opensubtitles_include_sdh: bool,
 }
 
 impl Default for PlexSettings {
@@ -92,6 +102,12 @@ impl Default for PlexSettings {
             rename_only: true,
             recent: Vec::new(),
             pickup_subtitles: true,
+            opensubtitles_enabled: false,
+            opensubtitles_api_key: String::new(),
+            opensubtitles_username: String::new(),
+            opensubtitles_password: String::new(),
+            opensubtitles_languages: "en".into(),
+            opensubtitles_include_sdh: false,
         }
     }
 }
@@ -602,6 +618,27 @@ impl Settings {
         }
         if let Some(v) = pget("pickup_subtitles").and_then(parse_bool) {
             p.pickup_subtitles = v;
+        }
+        if let Some(v) = pget("opensubtitles_enabled").and_then(parse_bool) {
+            p.opensubtitles_enabled = v;
+        }
+        if let Some(v) = pget("opensubtitles_api_key") {
+            p.opensubtitles_api_key = v.trim().to_string();
+        }
+        if let Some(v) = pget("opensubtitles_username") {
+            p.opensubtitles_username = v.trim().to_string();
+        }
+        if let Some(v) = pget("opensubtitles_password") {
+            p.opensubtitles_password = v.to_string();
+        }
+        if let Some(v) = pget("opensubtitles_languages") {
+            let s = v.trim();
+            if !s.is_empty() {
+                p.opensubtitles_languages = s.to_string();
+            }
+        }
+        if let Some(v) = pget("opensubtitles_include_sdh").and_then(parse_bool) {
+            p.opensubtitles_include_sdh = v;
         }
         p.recent = recent_from(d.get("plex"));
         s.recent_folders = recent_from(d.get("general"));
@@ -1210,6 +1247,28 @@ mode = {plex_mode}
 ; subtitles in their own folder (the pre-3.1.4 behaviour).
 ; Allowed: true / false.
 pickup_subtitles = {pickup_subtitles}
+; Find missing subtitles on OpenSubtitles.com (Movies & TV tab). Off by
+; default: nothing is sent until you turn this on, paste YOUR OWN API
+; key (Tools > Options), and click Find missing subtitles.
+; Allowed: true / false. Default: false
+opensubtitles_enabled = {opensubtitles_enabled}
+; Your OpenSubtitles API key (from opensubtitles.com/en/consumers).
+; Stored only here, on this PC, in plain text - do not share this file
+; with it. Default: empty
+opensubtitles_api_key = {opensubtitles_api_key}
+; Optional OpenSubtitles username (for a higher daily download allowance).
+; Default: empty
+opensubtitles_username = {opensubtitles_username}
+; Optional OpenSubtitles password, stored only here in plain text.
+; Needed with the username to obtain a download token. Default: empty
+opensubtitles_password = {opensubtitles_password}
+; Preferred subtitle language(s), comma-separated, e.g. en or en,de.
+; Default: en
+opensubtitles_languages = {opensubtitles_languages}
+; Include SDH / HI (subtitles for the deaf and hard of hearing) when
+; choosing a match. Default: false
+; Allowed: true / false.
+opensubtitles_include_sdh = {opensubtitles_include_sdh}
 ; Last folders used on the Plex tab (Recent list), most recent first,
 ; at most 4. Default: empty
 {plex_recent}
@@ -1380,6 +1439,12 @@ fallback = {quick_fallback}
             episode_titles = self.plex.episode_titles,
             plex_mode = if self.plex.rename_only { "rename_only" } else { "full_sort" },
             pickup_subtitles = self.plex.pickup_subtitles,
+            opensubtitles_enabled = self.plex.opensubtitles_enabled,
+            opensubtitles_api_key = one(self.plex.opensubtitles_api_key.trim()),
+            opensubtitles_username = one(self.plex.opensubtitles_username.trim()),
+            opensubtitles_password = one(&self.plex.opensubtitles_password),
+            opensubtitles_languages = one(&self.plex.opensubtitles_languages),
+            opensubtitles_include_sdh = self.plex.opensubtitles_include_sdh,
             plex_recent = recent_ini(&self.plex.recent),
             games_source = one(&self.games.source),
             games_sub = self.games.include_subfolders,
@@ -2352,6 +2417,9 @@ mod tests {
         assert!(!s.plex.tmdb_enabled && s.plex.tmdb_key.is_empty() && s.plex.in_place);
         assert!(s.plex.episode_titles, "episode titles are on by default");
         assert!(s.plex.pickup_subtitles, "subtitle pickup is on by default");
+        assert!(!s.plex.opensubtitles_enabled, "OpenSubtitles is off by default");
+        assert!(s.plex.opensubtitles_api_key.is_empty() && s.plex.opensubtitles_password.is_empty());
+        assert_eq!(s.plex.opensubtitles_languages, "en");
         assert!(s.keep_original_dates, "keep original dates is on by default");
         assert!(s.games.game_folder && s.games.date_prefix && s.games.in_place && !s.games.rename_only);
         assert!(!s.games.year_folder && !s.games.month_folder && s.games.include_subfolders);
@@ -2378,6 +2446,12 @@ mod tests {
             rename_only: true,
             recent: vec!["D:\\Downloads".into(), "E:\\TV\\Lost".into()],
             pickup_subtitles: false,
+            opensubtitles_enabled: true,
+            opensubtitles_api_key: "test-key".into(),
+            opensubtitles_username: "tester".into(),
+            opensubtitles_password: "not-a-real-password".into(),
+            opensubtitles_languages: "en,de".into(),
+            opensubtitles_include_sdh: true,
         };
         s.mode = "plex".into();
         s.games = GameSettings {
