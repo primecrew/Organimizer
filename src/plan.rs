@@ -74,6 +74,9 @@ pub struct PlanItem {
     /// 3.0.6: this item renames a folder (Plex "Rename only" folder-name
     /// fixes), not a file. Folder items come after all file items.
     pub is_dir: bool,
+    /// 3.1.4: remove this folder only if it is empty at Apply time
+    /// (empty Subs / Subtitles folders after subtitles are moved).
+    pub remove_if_empty: bool,
 }
 
 impl PlanItem {
@@ -92,6 +95,7 @@ impl PlanItem {
             status: Status::Move,
             warnings: Vec::new(),
             is_dir: false,
+            remove_if_empty: false,
             source,
         }
     }

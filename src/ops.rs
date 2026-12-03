@@ -32,6 +32,10 @@ pub struct MoveRecord {
     /// 3.0.6: a folder rename (Plex "Rename only" folder fixes).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_dir: bool,
+    /// 3.1.4: this folder was removed because it was empty (Subtitles
+    /// pickup). Undo recreates the empty folder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remove_empty: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -281,11 +285,41 @@ pub fn execute_with(
         progress(i, total, &item.source);
 
         if item.is_dir {
+            if item.remove_if_empty {
+                let empty = fs::read_dir(&item.source).map(|mut r| r.next().is_none()).unwrap_or(false);
+                if empty {
+                    match fs::remove_dir(&item.source) {
+                        Ok(()) => {
+                            report.moved += 1;
+                            log.moves.push(MoveRecord {
+                                from: item.source.clone(),
+                                to: item.source.clone(),
+                                is_dir: true,
+                                remove_empty: true,
+                            });
+                            dirty += 1;
+                        }
+                        Err(e) => report.errors.push((item.source.clone(), format!("Empty folder not removed: {e}"))),
+                    }
+                } else {
+                    report.skipped += 1;
+                    report.warnings.push((
+                        item.source.clone(),
+                        "Folder was not empty, so it was left in place".into(),
+                    ));
+                }
+                continue;
+            }
             // folder-name fix: same parent, never onto something that exists
             match rename_dir(&item.source, &item.dest_path) {
                 Ok(()) => {
                     report.moved += 1;
-                    log.moves.push(MoveRecord { from: item.source.clone(), to: item.dest_path.clone(), is_dir: true });
+                    log.moves.push(MoveRecord {
+                        from: item.source.clone(),
+                        to: item.dest_path.clone(),
+                        is_dir: true,
+                        remove_empty: false,
+                    });
                     dirty += 1;
                 }
                 Err(e) => report.errors.push((item.source.clone(), format!("Folder not renamed: {e}"))),
@@ -343,7 +377,7 @@ pub fn execute_with(
                 if let Some(w) = out.date_warning {
                     report.warnings.push((dest.clone(), w));
                 }
-                log.moves.push(MoveRecord { from: item.source.clone(), to: dest, is_dir: false });
+                log.moves.push(MoveRecord { from: item.source.clone(), to: dest, is_dir: false, remove_empty: false });
                 dirty += 1;
             }
             Err(e) => report.errors.push((item.source.clone(), format!("Move failed: {e}"))),
@@ -433,6 +467,17 @@ pub fn undo_with(log_path: &Path, progress: &mut dyn FnMut(usize, usize), keep_d
     for (i, m) in log.moves.iter().enumerate().rev() {
         progress(total - i, total);
         if m.is_dir {
+            if m.remove_empty {
+                match fs::create_dir(&m.from) {
+                    Ok(()) => report.restored += 1,
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => report.restored += 1,
+                    Err(e) => {
+                        report.errors.push((m.from.clone(), format!("Empty folder not restored: {e}")));
+                        remaining.push(m.clone());
+                    }
+                }
+                continue;
+            }
             match rename_dir(&m.to, &m.from) {
                 Ok(()) => report.restored += 1,
                 Err(e) => {

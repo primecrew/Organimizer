@@ -17,7 +17,7 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 2. [Organize](organize.md): choose a folder, file types, date folders, preview, Apply and Undo
 3. [Rename rules](rules.md): the rule list, every rule type, order, and worked examples
 4. [Presets](presets.md): save and load rule chains and folder options, and what “Loads” means
-5. [Movies & TV](movies-and-tv.md): Rename only or Full sort, naming, folder fixes, Episode titles, subtitles, amber and red rows, Apply and Undo
+5. [Movies & TV](movies-and-tv.md): Rename only or Full sort, naming, folder fixes, Episode titles, subtitle pickup, amber and red rows, Apply and Undo
 6. [Looking up titles on TMDB](lookup.md): the optional online lookup, and how to get a free API key
 7. [Game Screenshots](game-screenshots.md): Steam screenshot names, game-name cache, templates, numbering, folders, Apply and Undo
 8. [Quick rename](quick-rename.md): prefix, template syntax, type selector, counters, preview, Apply and Undo

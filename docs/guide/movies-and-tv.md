@@ -4,7 +4,7 @@
 
 The **Movies & TV** tab organizes movies, TV episodes, extras and subtitles into the folder layout **Plex**, **Jellyfin**, **Emby** and **Kodi** expect (Plex-style names). Organimizer does not invent extra folder names or suffixes.
 
-You check every proposal. Nothing is moved or renamed until you click **Apply** and confirm. **Undo last run** puts everything back. Old, now-empty folders are left in place (nothing is ever deleted).
+You check every proposal. Nothing is moved or renamed until you click **Apply** and confirm. **Undo last run** puts everything back. Old, now-empty folders are left in place (nothing is deleted unless you tick an optional **Remove empty** row, which is off by default).
 
 ![The Movies & TV tab in Rename only mode after a scan of a TV show folder. Episode titles is ticked. The list shows season episodes with green confidence marks, current names and proposed Plex-style names.](images/movies-tv-rename-only.png)
 
@@ -12,7 +12,7 @@ You check every proposal. Nothing is moved or renamed until you click **Apply** 
 
 1. Click the **Movies & TV** tab.
 2. **Source:** choose the folder with your movies or episodes (downloads, rips, or a library that needs a tidy-up) and click **Scan**. Nothing is changed. The Source box starts empty each time; **Recent** lists the last 4 folders you used.
-3. Pick the **mode** (see below) and, in Full sort, the **destination**. **Episode titles** is on by default.
+3. Pick the **mode** (see below) and, in Full sort, the **destination**. **Episode titles** and **Move subtitles next to videos** are on by default.
 4. Check the preview. Correct anything that is wrong. Tick or untick rows.
 5. Optionally **Look up** a title on TMDB if you have a key (see [Looking up titles on TMDB](lookup.md)).
 6. Click **Apply** and confirm.
@@ -40,7 +40,7 @@ Use this when the folders are already right and only the **file names** need fix
 
   Edition tags and `- pt1` / `- pt2` parts are kept.
 - You can scan a Season folder, a show or movie folder, or a whole library folder. Organimizer walks into the folders below. When you choose a Season folder itself, the show folder above it is still used for the show name.
-- Extras already in an extras folder (`Featurettes`, `Trailers`, `Deleted Scenes`, …) are left as they are, including the file name. Extras next to the movie keep the inline suffix (`Teaser-trailer.mkv`). Subtitles stay in their folder and take their video’s new name.
+- Extras already in an extras folder (`Featurettes`, `Trailers`, `Deleted Scenes`, …) are left as they are, including the file name. Extras next to the movie keep the inline suffix (`Teaser-trailer.mkv`). With **Move subtitles next to videos** on (the default), subtitles in a `Subs` / `Subtitles` folder or loose scene-named files are moved next to their video and named after it. Turn the option off and subtitles stay in their own folder, taking only the video’s new name (the pre-3.1.4 behaviour).
 
 ### Full sort
 
@@ -137,11 +137,25 @@ Specials are season 0 (`Season 00`). Multi-episode files (`s01e02e03`) and date-
 
 ## Subtitles (SDH and forced)
 
-Subtitles (`.srt`, `.ass`, `.ssa`, `.sub` / `.idx`, `.vtt`, `.sup`, `.smi`, …) next to a video or in a `Subs` / `Subtitles` folder are renamed with their video. Language tags such as `.en` or `.eng` are kept.
+Plex, Jellyfin, Emby and Kodi do **not** treat a `Subs` or `Subtitles` folder as a standard place to look. They want a sidecar file next to the video, named after it:
 
-    Title (Year).en.srt
+    Star Trek Prodigy S02E01.en.srt
+    Star Trek Prodigy S02E01.en.sdh.srt
     Title (Year).en.forced.srt
-    Title (Year).en.sdh.srt
+
+**Move subtitles next to videos** (on by default, also when Rename only is on) finds those files and proposes the move. Organimizer scans the folder you chose and its child folders (any depth), including `Subs` / `Subtitles` and RARBG-style packs such as `Subs/Star.Trek.Prodigy.S02E01/2_English.srt`, plus loose scene-named files sitting beside the videos. Extensions: `.srt`, `.ass`, `.ssa`, `.vtt`, and a `.sub` / `.idx` pair. **Include subfolders** off still finds a `Subs` tree next to the videos you scanned.
+
+Each subtitle is matched to a video by `SxxExx` in the name, by an episode-named folder, or — when only one movie or episode fits — by the title. Language is read from the name (`eng` / `English` / `en` → `en`, and so on). `SDH`, `HI` / `CC`, and `forced` flags become `.sdh` or `.forced`. A `.sub` and its `.idx` stay together.
+
+The preview lists a clear from → to row for each file; you can untick rows. Unmatched subtitles are listed and left where they are. When a video is being renamed, its subtitles follow the new name. Existing files are never overwritten: a second English track is named `.eng` or `.en.1`, not `en (1).srt` (a ` (1)` before `.srt` can make some servers show the language as Unknown).
+
+![The Movies & TV tab after a scan of a Star Trek Prodigy season folder. Move subtitles next to videos is ticked. Scene-named files from Subs are proposed as Star Trek Prodigy - s02e01.en.srt and .en.sdh.srt next to the video; an unmatched commentary file is listed and left; Remove empty rows for the emptied Subs folders are offered, unticked.](images/movies-tv-subtitle-pickup.png)
+
+Emptied `Subs` folders are left in place. If a folder would be empty after the move, an optional **Remove empty** row is offered, **unticked**. Apply removes it only if it is actually empty; Undo puts the empty folder back.
+
+Turn **Move subtitles next to videos** off to keep Rename-only subtitles in their own folder (only the file name changes).
+
+Language tags already on a sidecar next to the video (`.en` or `.eng`) are kept.
 
 `forced` is for foreign-language lines only. `sdh` or `cc` is for subtitles for the deaf and hard of hearing.
 

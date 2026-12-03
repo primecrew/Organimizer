@@ -382,6 +382,7 @@ pub fn build_plan(root: &Path, rows: &[Row], opts: &FolderOptions) -> Plan {
             status: Status::Unchanged,
             warnings: Vec::new(),
             is_dir: false,
+            remove_if_empty: false,
         };
         if include {
             if plan::same_file(&item.source, &item.dest_path) {

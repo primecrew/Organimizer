@@ -70,6 +70,10 @@ pub struct PlexSettings {
     pub rename_only: bool,
     /// 3.0.6: last folders used on the Plex tab, most recent first (max 4).
     pub recent: Vec<String>,
+    /// 3.1.4: move subtitles from Subs / Subtitles (and loose scene-named
+    /// files) next to their video, named `<video>.<lang>[.sdh|.forced].ext`.
+    /// On by default. Off keeps Rename-only subtitles in their own folder.
+    pub pickup_subtitles: bool,
 }
 
 impl Default for PlexSettings {
@@ -87,6 +91,7 @@ impl Default for PlexSettings {
             episode_titles: true,
             rename_only: true,
             recent: Vec::new(),
+            pickup_subtitles: true,
         }
     }
 }
@@ -594,6 +599,9 @@ impl Settings {
         }
         if let Some(v) = pget("mode") {
             p.rename_only = matches!(v.trim().to_ascii_lowercase().as_str(), "rename_only" | "rename" | "renameonly");
+        }
+        if let Some(v) = pget("pickup_subtitles").and_then(parse_bool) {
+            p.pickup_subtitles = v;
         }
         p.recent = recent_from(d.get("plex"));
         s.recent_folders = recent_from(d.get("general"));
@@ -1196,6 +1204,12 @@ episode_titles = {episode_titles}
 ; rename_only = rename files where they are (nothing moves; folder name
 ; fixes are offered unticked). Default: rename_only
 mode = {plex_mode}
+; Move subtitles from a Subs / Subtitles folder (and loose scene-named
+; files) next to their video as <video>.<lang>[.sdh|.forced].ext, also
+; when Rename only is on. Default: true. Off: Rename only leaves
+; subtitles in their own folder (the pre-3.1.4 behaviour).
+; Allowed: true / false.
+pickup_subtitles = {pickup_subtitles}
 ; Last folders used on the Plex tab (Recent list), most recent first,
 ; at most 4. Default: empty
 {plex_recent}
@@ -1365,6 +1379,7 @@ fallback = {quick_fallback}
             tmdb_id_tag = self.plex.tmdb_id_tag,
             episode_titles = self.plex.episode_titles,
             plex_mode = if self.plex.rename_only { "rename_only" } else { "full_sort" },
+            pickup_subtitles = self.plex.pickup_subtitles,
             plex_recent = recent_ini(&self.plex.recent),
             games_source = one(&self.games.source),
             games_sub = self.games.include_subfolders,
@@ -2336,6 +2351,7 @@ mod tests {
         assert!(!s.blacklist_custom && !s.blacklist.entries.is_empty());
         assert!(!s.plex.tmdb_enabled && s.plex.tmdb_key.is_empty() && s.plex.in_place);
         assert!(s.plex.episode_titles, "episode titles are on by default");
+        assert!(s.plex.pickup_subtitles, "subtitle pickup is on by default");
         assert!(s.keep_original_dates, "keep original dates is on by default");
         assert!(s.games.game_folder && s.games.date_prefix && s.games.in_place && !s.games.rename_only);
         assert!(!s.games.year_folder && !s.games.month_folder && s.games.include_subfolders);
@@ -2361,6 +2377,7 @@ mod tests {
             episode_titles: false,
             rename_only: true,
             recent: vec!["D:\\Downloads".into(), "E:\\TV\\Lost".into()],
+            pickup_subtitles: false,
         };
         s.mode = "plex".into();
         s.games = GameSettings {

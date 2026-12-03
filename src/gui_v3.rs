@@ -759,6 +759,7 @@ impl App {
         push_recent(&mut self.s.plex.recent, &src);
         self.save_settings();
         let recursive = self.s.plex.include_subfolders;
+        let pickup = self.s.plex.pickup_subtitles;
         let mode = self.plex_mode();
         let bl = self.s.blacklist.clone();
         let mut exts: Vec<String> = organimizer::filetypes::VIDEO_EXTS.iter().map(|s| s.to_string()).collect();
@@ -778,10 +779,19 @@ impl App {
                     ctx.request_repaint();
                 }
             });
+            let mut files = res.files;
+            if !recursive {
+                let extra = plex::collect_nearby_subtitles(&files, &bl, &cancel);
+                for p in extra {
+                    if !files.iter().any(|e| e == &p) {
+                        files.push(p);
+                    }
+                }
+            }
             let cancelled = cancel.load(Ordering::Relaxed);
-            let _ = tx.send(PlexMsg::Progress { text: format!("Analyzing {} files…", res.files.len()), frac: 0.5 });
+            let _ = tx.send(PlexMsg::Progress { text: format!("Analyzing {} files…", files.len()), frac: 0.5 });
             ctx.request_repaint();
-            let rows = plex::analyze_files_mode(&root, &res.files, mode);
+            let rows = plex::analyze_files_mode_opts(&root, &files, mode, pickup);
             let _ = tx.send(PlexMsg::Scanned {
                 root,
                 mode,
@@ -810,11 +820,22 @@ impl App {
         if let Some(f) = plex::starting_folder_fix(&root, &self.plex.rows) {
             if !self.plex.fixes.iter().any(|e| e.from == f.from) {
                 self.plex.fixes.push(f);
-                self.plex.fixes.sort_by_key(|f| std::cmp::Reverse(f.from.components().count()));
             }
         }
+        for f in plex::empty_subs_folder_fixes(
+            &root,
+            &self.plex.rows,
+            self.s.plex.pickup_subtitles,
+            mode,
+        ) {
+            if !self.plex.fixes.iter().any(|e| e.from == f.from) {
+                self.plex.fixes.push(f);
+            }
+        }
+        self.plex.fixes.sort_by_key(|f| std::cmp::Reverse(f.from.components().count()));
         for f in self.plex.fixes.iter_mut() {
-            f.include = f.problem.is_none() && old.iter().any(|o| o.include && o.from == f.from && o.to == f.to);
+            f.include = f.problem.is_none()
+                && old.iter().any(|o| o.include && o.from == f.from && o.to == f.to && o.remove_if_empty == f.remove_if_empty);
         }
         self.plex.plan = Some(plex::build_plan_opts(
             &root,
@@ -823,6 +844,7 @@ impl App {
             mode,
             &self.plex.fixes,
             self.s.plex.episode_titles,
+            self.s.plex.pickup_subtitles,
         ));
     }
 
@@ -1253,7 +1275,8 @@ impl App {
                         self.plex_set_source(Path::new(&p));
                     }
                     self.star_button(ui, &src);
-                    ui.checkbox(&mut self.s.plex.include_subfolders, "Include subfolders");
+                    ui.checkbox(&mut self.s.plex.include_subfolders, "Include subfolders")
+                        .on_hover_text("Also scan folders below the one you chose. Subtitle files in a Subs / Subtitles folder next to your videos are always found.");
                     let scanning = matches!(self.plex.worker.as_ref().map(|w| w.kind), Some(PlexJob::Scan));
                     if scanning {
                         if ui.button("⏹ Stop").clicked()
@@ -1321,6 +1344,25 @@ impl App {
                             self.plex_fill_titles_for_confirmed_shows(ctx);
                         }
                         self.plex_rebuild_plan();
+                    }
+                    let before_pickup = self.s.plex.pickup_subtitles;
+                    ui.checkbox(&mut self.s.plex.pickup_subtitles, "Move subtitles next to videos")
+                        .on_hover_text(
+                            "Find .srt / .ass / .ssa / .vtt / .sub+.idx next to the videos and in Subs / Subtitles (any depth). Match by SxxExx, episode folder, or movie title, and move them next to the video as VideoName.en.srt or VideoName.en.sdh.srt. Unmatched files are listed and left where they are. Off: Rename only leaves subtitles in their own folder.",
+                        );
+                    if before_pickup != self.s.plex.pickup_subtitles {
+                        self.save_settings();
+                        if !self.plex.rows.is_empty() {
+                            let root = self.plex_root();
+                            let mode = self.plex_mode();
+                            plex::refresh_subtitle_flags(
+                                &mut self.plex.rows,
+                                &root,
+                                mode,
+                                self.s.plex.pickup_subtitles,
+                            );
+                        }
+                        self.plex.plan_dirty = true;
                     }
                 });
                 if !self.s.plex.rename_only {
@@ -1736,8 +1778,11 @@ impl App {
         let mut changed = false;
         ui.add_space(4.0);
         ui.label(
-            RichText::new(format!("Folder name fixes ({}) - optional, tick the ones you want", self.plex.fixes.len()))
-                .strong(),
+            RichText::new(format!(
+                "Folder fixes ({}) - optional, tick the ones you want",
+                self.plex.fixes.len()
+            ))
+            .strong(),
         );
         egui::ScrollArea::vertical().id_salt("plex-fixes").max_height(self.s.font_size * 7.0).show(ui, |ui| {
             for f in self.plex.fixes.iter_mut() {
@@ -1758,15 +1803,24 @@ impl App {
                     let ok = f.problem.is_none();
                     if ui
                         .add_enabled(ok, egui::Checkbox::new(&mut f.include, ""))
-                        .on_hover_text("Rename this folder too")
+                        .on_hover_text(if f.remove_if_empty {
+                            "Remove this folder only if it is empty after the files are moved"
+                        } else {
+                            "Rename this folder too"
+                        })
                         .changed()
                     {
                         changed = true;
                     }
-                    ui.label(RichText::new("Folder").strong());
-                    ui.label(from);
-                    ui.label("⏵");
-                    ui.label(RichText::new(to).color(if ok { green() } else { amber() }).strong());
+                    if f.remove_if_empty {
+                        ui.label(RichText::new("Remove empty").strong());
+                        ui.label(from);
+                    } else {
+                        ui.label(RichText::new("Folder").strong());
+                        ui.label(from);
+                        ui.label("⏵");
+                        ui.label(RichText::new(to).color(if ok { green() } else { amber() }).strong());
+                    }
                     match &f.problem {
                         Some(p) => ui.label(RichText::new(p).color(amber())),
                         None => ui.label(RichText::new(&f.why).weak()),

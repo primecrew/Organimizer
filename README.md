@@ -1,11 +1,11 @@
-# Organimizer 3.1.3
+# Organimizer 3.1.4
 
 By PrimeCrew Software. Formerly **PhotoSorter** (2.x; the last PhotoSorter
 release is [v2.0.5](https://github.com/primecrew/Organimizer/releases/tag/v2.0.5)).
 
 Organimizer is a Windows 10/11 desktop app (Rust + eframe/egui). It ships as a
 portable zip (one exe you can run from any folder) and an optional installer,
-with three tabs:
+with four tabs:
 
 - **Organize** – renames files with an ordered, ReNamer Pro-style rule list
   and then, optionally, moves them into date folders such as `March 2024`
@@ -14,7 +14,9 @@ with three tabs:
   names them the way Plex, Jellyfin, Emby and Kodi expect. **Rename only**
   (default) renames files inside the folders they are already in; **Full sort**
   builds the library folders, inside the chosen folder or in your library
-  folders.
+  folders. **Move subtitles next to videos** (3.1.4, on by default) picks up
+  files from a `Subs` / `Subtitles` folder (and loose scene-named files) and
+  places them next to their video as `<video>.<lang>[.sdh|.forced].ext`.
 - **Game Screenshots** (3.1.1) – finds Steam screenshot names
   (`270880_20261121133319_1.png`), looks up the game on Steam's public store
   listing (no API key; results cached in `steam-games.json` beside the INI),
@@ -30,8 +32,9 @@ deleted, and the last run can be undone.
 
 > **Branch note:** Development continues on `v3-organimizer`. As of 3.0.9,
 > `master` matches that branch through 3.0.9. Official 3.1.0, 3.1.1, 3.1.2
-> and 3.1.3 builds are on `v3-organimizer` only (no tag or GitHub release;
-> the latest GitHub release remains 3.0.9).
+> and 3.1.4 builds are on `v3-organimizer` only. 3.1.3 was published as a
+> GitHub pre-release (Latest remains 3.0.9). 3.1.4 has no tag or GitHub
+> release.
 >
 > **User guide:** [docs/guide/README.md](docs/guide/README.md)
 
@@ -54,6 +57,15 @@ deleted, and the last run can be undone.
   `Show\Season 01\Show - s01e02 - Title.mkv`, a confidence per file
   (green / amber / red), and an editor for type, title, year, edition,
   season, episode, episode title and extra type.
+- **Subtitle pickup** (Movies & TV tab, 3.1.4, on by default): finds
+  `.srt` / `.ass` / `.ssa` / `.vtt` / `.sub`+`.idx` in `Subs` /
+  `Subtitles` (any depth, including RARBG-style packs) and loose
+  scene-named files, matches them to a video by `SxxExx` or title, and
+  moves them next to it as `<video>.<lang>[.sdh|.forced].ext`. Preview
+  first, untick to skip, unmatched files are listed and left, never
+  overwrites (`.eng` / `.en.1`). Empty `Subs` folders stay unless you
+  tick an optional Remove empty row. Turn the option off to leave
+  Rename-only subtitles in their own folder.
 - **Episode titles** (Movies & TV tab, on by default): new names are
   `Show (Year) - s01e03 - Title`. A TMDB confirm of one episode fills
   titles for the rest of that show from the season list. Turn the
@@ -116,7 +128,7 @@ files, the old "PrimeCrew Organimizer" shortcut and a duplicate Add/Remove
 entry). Both contain README.txt, the offline user guide in `docs\`, LICENSE, COPYRIGHT and
 THIRD-PARTY-NOTICES.txt.
 
-End-user docs: `dist/v3.1.3/README.txt` (shipped as `README.txt` with a 3.1.3 build) and the packaged
+End-user docs: `dist/v3.1.4/README.txt` (shipped as `README.txt` with a 3.1.4 build) and the packaged
 HTML guide built from `docs/guide/` (shipped as `docs\index.html` next to the exe),
 together with `LICENSE`, `COPYRIGHT` and `dist/v3.1.0/THIRD-PARTY-NOTICES.txt` (generated at release; older copies are no longer kept in the tree); older versions' README.txt under `dist/v2.*` and `dist/v3.*`,
 v1 docs: `dist/README.txt`. Version history: [CHANGELOG.md](CHANGELOG.md).
@@ -275,7 +287,7 @@ THIRD-PARTY-NOTICES.txt from `cargo metadata`.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.1.0, 3.1.1, 3.1.2, 3.1.3.
+See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.1.0, 3.1.1, 3.1.2, 3.1.3, 3.1.4.
 
 ## License
 

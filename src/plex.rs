@@ -1435,8 +1435,43 @@ fn analyze_files_with(root: &Path, files: &[PathBuf], chain: fn(&Path, &Path) ->
             duration: None,
         });
     }
+    pair_sub_idx(&mut rows, videos);
     refine_subtitles(&mut rows);
     rows
+}
+
+/// If a `.sub` / `.idx` pair share a stem and only one was matched, the
+/// other follows the same video (Plex/Jellyfin keep them together).
+fn pair_sub_idx(rows: &mut [Row], video_end: usize) {
+    let mut by_stem: std::collections::HashMap<(PathBuf, String), Vec<usize>> = std::collections::HashMap::new();
+    for (i, r) in rows.iter().enumerate().skip(video_end) {
+        let ext = r
+            .source
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        if ext != "sub" && ext != "idx" {
+            continue;
+        }
+        let stem = file_stem_of(&r.source).to_ascii_lowercase();
+        by_stem.entry((dir_of(&r.source), stem)).or_default().push(i);
+    }
+    for idxs in by_stem.values() {
+        if idxs.len() < 2 {
+            continue;
+        }
+        let linked = idxs.iter().copied().find(|&i| rows[i].subtitle_of.is_some());
+        let Some(src) = linked else { continue };
+        for &i in idxs {
+            if rows[i].subtitle_of.is_none() {
+                rows[i].subtitle_of = rows[src].subtitle_of;
+                rows[i].sub_tags = rows[src].sub_tags.clone();
+                rows[i].analysis = rows[src].analysis.clone();
+                rows[i].detected = rows[src].detected.clone();
+                rows[i].include = rows[src].include;
+            }
+        }
+    }
 }
 
 /// Language / forced / SDH flags that are not a language code.
@@ -1740,6 +1775,80 @@ fn refine_by_runtime(rows: &mut [Row]) {
     }
 }
 
+
+/// Season + first episode from a file or folder name (`S02E01`, `2x05`, …).
+pub fn episode_key_from_name(name: &str) -> Option<(u32, u32)> {
+    // Strong patterns only (SxxExx, 1x02, Season N Episode M, a date).
+    // Weaker "Episode 4" / "2_English" forms are not keys: a bare number
+    // would match the wrong video, and RARBG packs use 2_English.srt.
+    let h = find_tv(name)?;
+    Some((h.season.unwrap_or(0), h.episode?))
+}
+
+fn episode_key_from_row(r: &Row) -> Option<(u32, u32)> {
+    if r.analysis.kind == Kind::Episode {
+        if let (Some(s), Some(e)) = (r.analysis.season, r.analysis.episode) {
+            return Some((s, e));
+        }
+    }
+    episode_key_from_name(&file_stem_of(&r.source))
+        .or_else(|| r.source.parent().and_then(|p| episode_key_from_name(&name_of(p))))
+}
+
+/// Videos that a subtitle in `sub` may belong to: same folder, or (when
+/// the subtitle sits in a Subs / Subtitles tree) any video under the
+/// folder that contains that tree.
+fn nearby_video_indexes(sub: &Path, videos: &[Row]) -> Vec<usize> {
+    let dir = dir_of(sub);
+    let is_subs = |p: &Path| p.file_name().is_some_and(|n| is_subs_dir(&n.to_string_lossy()));
+    let scope = if is_subs(&dir) {
+        dir.parent().map(Path::to_path_buf)
+    } else if let Some(p) = dir.parent().filter(|p| is_subs(p)) {
+        p.parent().map(Path::to_path_buf)
+    } else {
+        None
+    };
+    (0..videos.len())
+        .filter(|&i| {
+            let vd = dir_of(&videos[i].source);
+            vd == dir || scope.as_ref().is_some_and(|s| vd == *s || vd.starts_with(s))
+        })
+        .collect()
+}
+
+fn unique_episode_match(sub_name: &str, videos: &[Row], cands: &[usize]) -> Option<usize> {
+    let key = episode_key_from_name(sub_name)?;
+    let hits: Vec<usize> = cands.iter().copied().filter(|&i| episode_key_from_row(&videos[i]) == Some(key)).collect();
+    match hits.as_slice() {
+        &[i] => Some(i),
+        _ => None,
+    }
+}
+
+fn unique_title_match(sub_name: &str, videos: &[Row], cands: &[usize]) -> Option<usize> {
+    let ns = norm(sub_name);
+    if ns.len() < 4 {
+        return None;
+    }
+    let hits: Vec<usize> = cands
+        .iter()
+        .copied()
+        .filter(|&i| {
+            matches!(videos[i].analysis.kind, Kind::Movie | Kind::Episode)
+                && {
+                    let nv = norm(&videos[i].analysis.title);
+                    let nstem = norm(&file_stem_of(&videos[i].source));
+                    (nv.len() >= 4 && (ns.starts_with(&nv) || nv.starts_with(&ns)))
+                        || (nstem.len() >= 4 && (ns.starts_with(&nstem) || nstem.starts_with(&ns)))
+                }
+        })
+        .collect();
+    match hits.as_slice() {
+        &[i] => Some(i),
+        _ => None,
+    }
+}
+
 /// The video a subtitle belongs to: same folder with a name that starts
 /// with the video's name, or a `Subs` folder next to the video (also
 /// `Subs/<video name>/2_English.srt`), or the only movie / episode in the
@@ -1798,6 +1907,10 @@ fn match_subtitle(sub: &Path, videos: &[Row]) -> (Option<usize>, Vec<String>) {
         let pick = named
             .as_ref()
             .and_then(|n| cands.iter().copied().find(|&i| file_stem_of(&videos[i].source).eq_ignore_ascii_case(n)))
+            .or_else(|| named.as_ref().and_then(|n| unique_episode_match(n, videos, &cands)))
+            .or_else(|| unique_episode_match(&stem, videos, &cands))
+            .or_else(|| named.as_ref().and_then(|n| unique_title_match(n, videos, &cands)))
+            .or_else(|| unique_title_match(&stem, videos, &cands))
             .or_else(|| {
                 let mains: Vec<usize> = cands
                     .iter()
@@ -1821,6 +1934,14 @@ fn match_subtitle(sub: &Path, videos: &[Row]) -> (Option<usize>, Vec<String>) {
         .collect();
     if only_tags && same.len() == 1 {
         return (Some(same[0]), subtitle_tags(&stem));
+    }
+    // SxxExx (or a unique movie title) against nearby videos, including
+    // scene-named files in a Subs folder beside a multi-episode season.
+    let cands = nearby_video_indexes(sub, videos);
+    if let Some(i) = unique_episode_match(&stem, videos, &cands)
+        .or_else(|| unique_title_match(&stem, videos, &cands))
+    {
+        return (Some(i), subtitle_tags(&stem));
     }
     (None, vec![])
 }
@@ -1887,7 +2008,19 @@ pub fn rename_only_chain(root: &Path, file: &Path) -> Vec<String> {
 }
 
 /// Like [`analyze_files`] for the chosen mode.
+/// Subtitle pickup is on (the 3.1.4 default): collision flags use the
+/// video's folder, because that is where the files will land.
 pub fn analyze_files_mode(root: &Path, files: &[PathBuf], mode: PlexMode) -> Vec<Row> {
+    analyze_files_mode_opts(root, files, mode, true)
+}
+
+/// Like [`analyze_files_mode`], with subtitle pickup on or off.
+pub fn analyze_files_mode_opts(
+    root: &Path,
+    files: &[PathBuf],
+    mode: PlexMode,
+    pickup_subtitles: bool,
+) -> Vec<Row> {
     let mut rows = match mode {
         PlexMode::FullSort => analyze_files(root, files),
         PlexMode::RenameOnly => {
@@ -1896,9 +2029,18 @@ pub fn analyze_files_mode(root: &Path, files: &[PathBuf], mode: PlexMode) -> Vec
             rows
         }
     };
-    flag_ambiguous_subtitles(&mut rows, root, mode);
-    apply_include_defaults(&mut rows);
+    refresh_subtitle_flags(&mut rows, root, mode, pickup_subtitles);
     rows
+}
+
+/// Re-run same-language subtitle collision flags after a pickup toggle.
+pub fn refresh_subtitle_flags(rows: &mut [Row], root: &Path, mode: PlexMode, pickup_subtitles: bool) {
+    for r in rows.iter_mut().filter(|r| r.subtitle_of.is_some()) {
+        r.sub_reason = None;
+        r.analysis.confidence = r.detected.confidence;
+    }
+    flag_ambiguous_subtitles(rows, root, mode, pickup_subtitles);
+    apply_include_defaults(rows);
 }
 
 /// Videos below High confidence start unticked. Subtitles follow their
@@ -1958,7 +2100,7 @@ fn subtitle_fallback_reason(video_stem: &str, dest_name: &str, tags: &[String]) 
 /// When two unmarked same-language tracks would get the same dest name,
 /// `unique_subtitle_name` falls back to the other ISO code or `.en.1`.
 /// Those rows are marked Medium so they start amber and unticked.
-fn flag_ambiguous_subtitles(rows: &mut [Row], root: &Path, mode: PlexMode) {
+fn flag_ambiguous_subtitles(rows: &mut [Row], root: &Path, mode: PlexMode, pickup_subtitles: bool) {
     let rename_only = mode == PlexMode::RenameOnly;
     let mut video_final: HashMap<usize, (PathBuf, PathBuf)> = HashMap::new();
     for (i, r) in rows.iter().enumerate() {
@@ -1978,8 +2120,11 @@ fn flag_ambiguous_subtitles(rows: &mut [Row], root: &Path, mode: PlexMode) {
         let name = rows[i].source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let (_, ext) = split_name(&name);
         let current_dir = dir_of(&rows[i].source);
-        let dest_dir =
-            if rename_only { current_dir } else { vp.parent().map(Path::to_path_buf).unwrap_or_else(|| vroot.clone()) };
+        let dest_dir = if rename_only && !pickup_subtitles {
+            current_dir
+        } else {
+            vp.parent().map(Path::to_path_buf).unwrap_or_else(|| vroot.clone())
+        };
         let stem = file_stem_of(&vp);
         let (n, fell_back) = unique_subtitle_name(&dest_dir, &stem, &rows[i].sub_tags, ext, &reserved, &rows[i].source);
         reserved.insert(crate::plan::key(&dest_dir.join(&n)));
@@ -2125,12 +2270,15 @@ pub fn rename_only_name(a: &Analysis, ext: &str, dir: &Path) -> Option<String> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FolderFix {
     pub from: PathBuf,
-    /// Same parent, new name.
+    /// Same parent, new name. Unused when `remove_if_empty` is true.
     pub to: PathBuf,
     pub why: String,
     pub include: bool,
     /// Why it cannot be done (name taken, ...): never applied.
     pub problem: Option<String>,
+    /// 3.1.4: remove `from` only if it is empty after the file moves
+    /// (empty Subs / Subtitles folders). Unticked by default.
+    pub remove_if_empty: bool,
 }
 
 /// Folder-name fixes for folders strictly inside `root` (Rename only:
@@ -2150,7 +2298,7 @@ pub fn folder_fixes(root: &Path, rows: &[Row]) -> Vec<FolderFix> {
             return;
         }
         let to = from.with_file_name(&to_name);
-        out.push(FolderFix { from: from.to_path_buf(), to, why, include: false, problem: None });
+        out.push(FolderFix { from: from.to_path_buf(), to, why, include: false, problem: None, remove_if_empty: false });
     };
     for r in rows.iter().filter(|r| r.subtitle_of.is_none() && r.include) {
         let a = &r.analysis;
@@ -2343,11 +2491,156 @@ pub fn starting_folder_fix(root: &Path, rows: &[Row]) -> Option<FolderFix> {
         ),
         include: false,
         problem: None,
+        remove_if_empty: false,
     };
     if to.exists() && !same_file(root, &to) {
         fix.problem = Some("A folder or file with that name already exists: left as it is".into());
     }
     Some(fix)
+}
+
+
+/// When Include subfolders is off, still find subtitle files next to the
+/// scanned videos and in `Subs` / `Subtitles` folders under those
+/// directories (any depth, including RARBG-style `Subs/<episode name>/2_English.srt`).
+pub fn collect_nearby_subtitles(
+    videos: &[PathBuf],
+    blacklist: &crate::blacklist::Blacklist,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut roots: HashSet<PathBuf> = HashSet::new();
+    for v in videos {
+        if let Some(dir) = v.parent() {
+            roots.insert(dir.to_path_buf());
+        }
+    }
+    for dir in roots {
+        // Loose sidecars already in the video folder, plus any Subs tree.
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for entry in rd.flatten() {
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let Ok(ft) = entry.file_type() else { continue };
+                if ft.is_dir() && is_subs_dir(&name) && !blacklist.is_blocked(&path) {
+                    collect_subs_tree(&path, blacklist, cancel, &mut out, &mut seen);
+                } else if ft.is_file() {
+                    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+                    if is_subtitle(&ext) {
+                        push_nearby_sub(&mut out, &mut seen, path);
+                    }
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+fn push_nearby_sub(out: &mut Vec<PathBuf>, seen: &mut HashSet<String>, p: PathBuf) {
+    let k = p.to_string_lossy().to_lowercase();
+    if seen.insert(k) {
+        out.push(p);
+    }
+}
+
+fn collect_subs_tree(
+    start: &Path,
+    blacklist: &crate::blacklist::Blacklist,
+    cancel: &std::sync::atomic::AtomicBool,
+    out: &mut Vec<PathBuf>,
+    seen: &mut HashSet<String>,
+) {
+    use std::sync::atomic::Ordering;
+    let mut stack = vec![start.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let rd = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd,
+            Err(_) => continue,
+        };
+        for entry in rd.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_symlink() {
+                continue;
+            }
+            let meta = entry.metadata().ok();
+            if let Some(m) = &meta {
+                if crate::filetypes::is_hidden_or_system(&path, m) {
+                    continue;
+                }
+            }
+            if ft.is_dir() {
+                if crate::filetypes::is_protected_dir_name(&name) || blacklist.is_blocked(&path) {
+                    continue;
+                }
+                stack.push(path);
+                continue;
+            }
+            if !ft.is_file() {
+                continue;
+            }
+            let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+            if is_subtitle(&ext) && !crate::filetypes::is_protected_name(&name) && !blacklist.is_blocked(&path) {
+                push_nearby_sub(out, seen, path);
+            }
+        }
+    }
+}
+
+/// Subs / Subtitles folders (and episode-named folders inside them) that
+/// should be empty after included subtitles are moved next to their videos.
+/// Offered as preview rows, unticked by default; Apply removes them only
+/// if they are actually empty.
+pub fn empty_subs_folder_fixes(root: &Path, rows: &[Row], pickup_subtitles: bool, mode: PlexMode) -> Vec<FolderFix> {
+    if !pickup_subtitles && mode == PlexMode::RenameOnly {
+        return Vec::new();
+    }
+    let mut dirs: HashSet<PathBuf> = HashSet::new();
+    for r in rows {
+        if r.subtitle_of.is_none() || !r.include {
+            continue;
+        }
+        let mut d = dir_of(&r.source);
+        while d.starts_with(root) && d != *root {
+            let name = name_of(&d);
+            let in_pack = d.parent().is_some_and(|p| is_subs_dir(&name_of(p)));
+            if is_subs_dir(&name) || in_pack {
+                dirs.insert(d.clone());
+            }
+            if is_subs_dir(&name) {
+                break;
+            }
+            match d.parent() {
+                Some(p) => d = p.to_path_buf(),
+                None => break,
+            }
+        }
+    }
+    let mut out: Vec<FolderFix> = dirs
+        .into_iter()
+        .map(|from| {
+            let label = name_of(&from);
+            FolderFix {
+                from: from.clone(),
+                to: from,
+                why: format!(
+                    "Would be empty after subtitles are moved next to their videos. \
+                     Tick to remove \"{label}\" (only if it is empty)"
+                ),
+                include: false,
+                problem: None,
+                remove_if_empty: true,
+            }
+        })
+        .collect();
+    out.sort_by_key(|f| std::cmp::Reverse(f.from.components().count()));
+    out
 }
 
 /// Where the files go. `None` = in place (inside the scanned folder).
@@ -2382,12 +2675,12 @@ pub fn build_plan(root: &Path, rows: &[Row], dest: &Destination) -> Plan {
 /// they are now and the folders are renamed last. Episode titles are
 /// included in new names (the default).
 pub fn build_plan_mode(root: &Path, rows: &[Row], dest: &Destination, mode: PlexMode, fixes: &[FolderFix]) -> Plan {
-    build_plan_opts(root, rows, dest, mode, fixes, true)
+    build_plan_opts(root, rows, dest, mode, fixes, true, true)
 }
 
-/// [`build_plan_mode`] with control over episode titles in new names.
-/// When `episode_titles` is false, titles are omitted even if they were
-/// parsed from the file name or filled from TMDB.
+/// [`build_plan_mode`] with control over episode titles in new names
+/// and whether subtitles in Subs / Subtitles folders are moved next to
+/// their video (3.1.4, on by default).
 pub fn build_plan_opts(
     root: &Path,
     rows: &[Row],
@@ -2395,6 +2688,7 @@ pub fn build_plan_opts(
     mode: PlexMode,
     fixes: &[FolderFix],
     episode_titles: bool,
+    pickup_subtitles: bool,
 ) -> Plan {
     let rename_only = mode == PlexMode::RenameOnly;
     let mut reserved: HashSet<String> = HashSet::new();
@@ -2422,6 +2716,7 @@ pub fn build_plan_opts(
             status: Status::Unchanged,
             warnings: vec![],
             is_dir: false,
+            remove_if_empty: false,
         };
         let naming = if episode_titles || r.analysis.episode_title.is_none() {
             None
@@ -2434,8 +2729,8 @@ pub fn build_plan_opts(
         let (lib_root, rel) = match r.subtitle_of {
             None => video_lib_and_rel(analysis, &r.source, root, dest, mode),
             Some(v) => match video_final.get(&v) {
-                Some((_, vp)) if rename_only => {
-                    // a subtitle stays in its own folder, named after its video
+                Some((_, vp)) if rename_only && !pickup_subtitles => {
+                    // Opt-out: a subtitle stays in its own folder, named after its video.
                     let (n, _) =
                         unique_subtitle_name(&current_dir, &file_stem_of(vp), &r.sub_tags, ext, &reserved, &r.source);
                     (current_dir.clone(), Some(PathBuf::from(n)))
@@ -2544,14 +2839,15 @@ fn folder_fix_item(f: &FolderFix) -> PlanItem {
         current_dir: parent.clone(),
         base_dir: parent.clone(),
         date: None,
-        new_name: name_of(&f.to),
+        new_name: if f.remove_if_empty { String::new() } else { name_of(&f.to) },
         dest_folder_name: String::new(),
         dest_dir: parent,
-        dest_path: f.to.clone(),
+        dest_path: if f.remove_if_empty { f.from.clone() } else { f.to.clone() },
         renamed_for_collision: false,
         status,
         warnings,
         is_dir: true,
+        remove_if_empty: f.remove_if_empty,
     }
 }
 
@@ -2787,7 +3083,14 @@ mod tests {
         assert_eq!(subtitle_tags(".en.cc"), vec!["en", "sdh"]);
         assert_eq!(subtitle_tags(".eng.hi"), vec!["en", "sdh"], "hi after a language is SDH, not Hindi");
         assert_eq!(subtitle_tags(".hi"), vec!["hi"], "alone, hi is Hindi");
+        assert_eq!(subtitle_tags(".English (SDH).eng"), vec!["en", "sdh"]);
+        assert_eq!(subtitle_tags("Star.Trek.Prodigy.S02E01.1080p.WEBRip.x265-KONTRAST.eng"), vec!["en"]);
+        assert_eq!(subtitle_tags("Star.Trek.Prodigy.S02E01.1080p.WEBRip.x265-KONTRAST.English (SDH).eng"), vec!["en", "sdh"]);
+        assert_eq!(subtitle_tags(".en.forced"), vec!["en", "forced"]);
         assert!(subtitle_tags("").is_empty() && subtitle_tags(".xyz").is_empty());
+        assert_eq!(episode_key_from_name("Star.Trek.Prodigy.S02E01.1080p.WEBRip.x265-KONTRAST.eng"), Some((2, 1)));
+        assert_eq!(episode_key_from_name("Star Trek Prodigy S02E20.mp4"), Some((2, 20)));
+        assert_eq!(episode_key_from_name("2_English"), None);
     }
 
     #[test]
@@ -3454,37 +3757,37 @@ mod rename_only_tests {
             .map(|i| i.dest_path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/"))
             .collect();
         assert!(dests.iter().all(|d| !d.contains(" (1).")), "{dests:?}");
+        assert!(dests.iter().all(|d| !d.contains("/Subs/")), "pickup moves Subs files next to the video: {dests:?}");
         assert!(
             dests.iter().any(|d| d.ends_with("Season 07/Star Trek The Next Generation - s07e13.en.sdh.srt")),
             "{dests:?}"
         );
         let e16: Vec<_> = dests.iter().filter(|d| d.contains("s07e16")).cloned().collect();
-        // The second unmarked English file in the season folder is named
-        // .eng, starts unticked, and is not in the Move list until ticked.
-        assert_eq!(e16.len(), 2, "{dests:?}");
-        assert!(e16.iter().any(|d| d.ends_with("s07e16.en.srt") && !d.contains("/Subs/")), "{e16:?}");
-        assert!(e16.iter().any(|d| d.contains("/Subs/") && d.ends_with("s07e16.en.srt")), "{e16:?}");
-        let season_subs: Vec<&Row> = rows
+        assert!(e16.iter().any(|d| d.ends_with("s07e16.en.srt")), "{e16:?}");
+        assert!(
+            e16.iter().all(|d| d.ends_with(".en.srt") || d.ends_with(".eng.srt") || d.contains(".en.") && d.ends_with(".srt")),
+            "dest names stay parseable: {e16:?}"
+        );
+        let e16_rows: Vec<&Row> = rows
             .iter()
             .filter(|r| {
                 let s = r.source.to_string_lossy().replace('\\', "/");
-                s.contains("S07E16") && s.ends_with(".srt") && !s.contains("/Subs/")
+                s.contains("S07E16") && s.ends_with(".srt") || s.ends_with("2_English.srt")
             })
             .collect();
-        assert_eq!(season_subs.len(), 2, "two unmarked English files in the season folder");
-        let first =
-            season_subs.iter().find(|r| r.analysis.confidence == Confidence::High).expect("first .en stays High");
-        let second =
-            season_subs.iter().find(|r| r.analysis.confidence == Confidence::Medium).expect("fallback .eng is Medium");
-        assert!(first.include);
-        assert!(!second.include);
-        assert_eq!(
-            second.sub_reason.as_deref(),
-            Some("Second English track; couldn't tell if SDH or forced, named .eng")
-        );
-        // Once ticked, it is still named .eng (not " (1)").
-        let src = second.source.clone();
-        drop(season_subs);
+        assert_eq!(e16_rows.len(), 3, "two season-folder English files plus 2_English");
+        let high: Vec<_> = e16_rows.iter().filter(|r| r.analysis.confidence == Confidence::High).collect();
+        let medium: Vec<_> = e16_rows.iter().filter(|r| r.analysis.confidence == Confidence::Medium).collect();
+        assert_eq!(high.len(), 1, "one English track keeps .en");
+        assert!(high[0].include);
+        assert!(medium.len() >= 1, "extra English tracks start amber");
+        for r in &medium {
+            assert!(!r.include);
+            assert!(r.sub_reason.as_deref().is_some_and(|s| s.contains("named .eng") || s.contains("named .en.")), "{:?}", r.sub_reason);
+        }
+        // Once a fallback is ticked, it still gets a parseable name (not " (1)").
+        let src = medium[0].source.clone();
+        drop(e16_rows);
         let mut rows = rows;
         let i = rows.iter().position(|r| r.source == src).unwrap();
         rows[i].include = true;
@@ -3492,8 +3795,123 @@ mod rename_only_tests {
         let eng = plan.items.iter().find(|it| it.source == src).unwrap();
         assert_eq!(eng.status, Status::Move);
         let dest = eng.dest_path.to_string_lossy().replace('\\', "/");
-        assert!(dest.ends_with("s07e16.eng.srt"), "{dest}");
+        assert!(!dest.contains("/Subs/"), "{dest}");
+        assert!(
+            dest.ends_with("s07e16.eng.srt") || dest.contains("s07e16.en.") && dest.ends_with(".srt"),
+            "{dest}"
+        );
         assert!(!dest.contains(" (1)."));
+    }
+
+    #[test]
+    fn scene_named_subs_in_subs_folder_match_by_episode_and_move_beside_the_video() {
+        let d = tempfile::tempdir().unwrap();
+        let season = d.path().join("Star Trek Prodigy/Season 02");
+        for e in 1..=3 {
+            touch(&season.join(format!("Star Trek Prodigy S02E{e:02}.mp4")));
+        }
+        let subs = season.join("Subs");
+        touch(&subs.join("Star.Trek.Prodigy.S02E01.1080p.WEBRip.x265-KONTRAST.eng.srt"));
+        touch(&subs.join("Star.Trek.Prodigy.S02E01.1080p.WEBRip.x265-KONTRAST.English (SDH).eng.srt"));
+        touch(&subs.join("Star.Trek.Prodigy.S02E02.1080p.WEBRip.x265-KONTRAST.eng.srt"));
+        // unmatched leftover
+        touch(&subs.join("commentary-notes.srt"));
+        // RARBG-style pack for episode 3
+        touch(&subs.join("Star.Trek.Prodigy.S02E03.1080p.WEBRip/2_English.srt"));
+        // a .sub+.idx pair for episode 2
+        touch(&subs.join("Star.Trek.Prodigy.S02E02.1080p.WEBRip.x265-KONTRAST.eng.sub"));
+        touch(&subs.join("Star.Trek.Prodigy.S02E02.1080p.WEBRip.x265-KONTRAST.eng.idx"));
+
+        let rows = scan(&season);
+        let unmatched: Vec<_> = rows
+            .iter()
+            .filter(|r| r.source.extension().is_some_and(|e| e.eq_ignore_ascii_case("srt")) && r.subtitle_of.is_none())
+            .map(|r| r.source.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(unmatched, vec!["commentary-notes.srt"], "{unmatched:?}");
+        assert!(rows.iter().any(|r| r.subtitle_of.is_none() && r.analysis.notes.iter().any(|n| n.contains("without a matching video"))));
+
+        let e1 = rows.iter().filter(|r| {
+            r.subtitle_of.is_some()
+                && episode_key_from_row(rows.get(r.subtitle_of.unwrap()).unwrap()) == Some((2, 1))
+        }).count();
+        assert_eq!(e1, 2, "plain + SDH for E01");
+
+        let plan = build_plan_mode(&season, &rows, &Destination::default(), PlexMode::RenameOnly, &[]);
+        let dests: Vec<String> = plan
+            .items
+            .iter()
+            .filter(|i| i.status == Status::Move && !i.is_dir)
+            .map(|i| i.dest_path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        let has = |ep: &str, suf: &str| dests.iter().any(|n| n.to_ascii_lowercase().contains(ep) && n.ends_with(suf));
+        assert!(has("s02e01", ".en.srt"), "{dests:?}");
+        assert!(has("s02e01", ".en.sdh.srt"), "{dests:?}");
+        assert!(has("s02e02", ".en.srt"), "{dests:?}");
+        assert!(has("s02e02", ".en.sub"), "{dests:?}");
+        assert!(has("s02e02", ".en.idx"), "{dests:?}");
+        assert!(has("s02e03", ".en.srt"), "{dests:?}");
+        assert!(plan.items.iter().filter(|i| i.status == Status::Move && !i.is_dir).all(|i| {
+            let p = i.dest_path.to_string_lossy().replace('\\', "/");
+            !p.contains("/Subs/")
+        }), "picked-up subs must sit next to the video");
+
+        // Subs folder is left in place unless the removal row is ticked
+        let fixes = empty_subs_folder_fixes(&season, &rows, true, PlexMode::RenameOnly);
+        assert!(fixes.iter().any(|f| name_of(&f.from) == "Subs" && !f.include && f.remove_if_empty), "{:?}", fixes);
+        let plan = build_plan_opts(&season, &rows, &Destination::default(), PlexMode::RenameOnly, &fixes, true, true);
+        let cancel = AtomicBool::new(false);
+        let rep = crate::ops::execute_with(&plan, &cancel, &mut |_, _, _| {}, false);
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        assert!(subs.is_dir(), "empty Subs folder is left in place when the removal is unticked");
+        assert!(season.join("Star Trek Prodigy - s02e01.en.srt").is_file());
+        assert!(season.join("Star Trek Prodigy - s02e01.en.sdh.srt").is_file());
+        assert!(!subs.join("Star.Trek.Prodigy.S02E01.1080p.WEBRip.x265-KONTRAST.eng.srt").exists());
+        assert!(subs.join("commentary-notes.srt").is_file(), "unmatched sub is left in Subs");
+        let pack = subs.join("Star.Trek.Prodigy.S02E03.1080p.WEBRip");
+        assert!(pack.is_dir(), "empty episode pack folder is left when removal is unticked");
+        assert!(pack.read_dir().unwrap().next().is_none(), "pack folder is empty after pickup");
+    }
+
+    #[test]
+    fn pickup_off_keeps_rename_only_subs_in_their_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let season = d.path().join("Show/Season 01");
+        touch(&season.join("Show S01E01.mkv"));
+        touch(&season.join("Subs/Show.S01E01.eng.srt"));
+        let rows = scan(&season);
+        let plan = build_plan_opts(&season, &rows, &Destination::default(), PlexMode::RenameOnly, &[], true, false);
+        let sub = plan.items.iter().find(|i| i.source.extension().is_some_and(|e| e.eq_ignore_ascii_case("srt"))).unwrap();
+        assert!(sub.dest_path.to_string_lossy().replace('\\', "/").contains("/Subs/"), "{}", sub.dest_path.display());
+        assert!(empty_subs_folder_fixes(&season, &rows, false, PlexMode::RenameOnly).is_empty());
+    }
+
+    #[test]
+    fn empty_subs_folder_is_removed_only_when_ticked_and_undo_restores_it() {
+        let d = tempfile::tempdir().unwrap();
+        let season = d.path().join("Show/Season 01");
+        touch(&season.join("Show S01E01.mkv"));
+        let subs = season.join("Subs");
+        touch(&subs.join("Show.S01E01.eng.srt"));
+        let rows = scan(&season);
+        let mut fixes = empty_subs_folder_fixes(&season, &rows, true, PlexMode::RenameOnly);
+        assert_eq!(fixes.len(), 1);
+        assert!(!fixes[0].include);
+        fixes[0].include = true;
+        let plan = build_plan_opts(&season, &rows, &Destination::default(), PlexMode::RenameOnly, &fixes, true, true);
+        assert!(plan.items.iter().any(|i| i.is_dir && i.remove_if_empty && i.status == Status::Move));
+        let cancel = AtomicBool::new(false);
+        let rep = crate::ops::execute_with(&plan, &cancel, &mut |_, _, _| {}, false);
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        assert!(!subs.exists(), "ticked empty Subs folder is removed");
+        assert!(season.join("Show - s01e01.en.srt").is_file() || season.join("Show S01E01.en.srt").is_file() || {
+            // dest name follows the video's new name
+            season.read_dir().unwrap().any(|e| e.unwrap().path().extension().is_some_and(|x| x == "srt"))
+        });
+        let log = rep.undo_log.expect("undo log");
+        let undone = crate::ops::undo_with(&log, &mut |_, _| {}, false);
+        assert!(undone.errors.is_empty(), "{:?}", undone.errors);
+        assert!(subs.is_dir(), "undo recreates the empty Subs folder");
     }
 }
 

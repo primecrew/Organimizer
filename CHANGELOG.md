@@ -4,7 +4,29 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
-## 3.1.3 – Quick rename (branch `v3-organimizer`, not released yet)
+## 3.1.4 – Subtitle pickup on Movies & TV (branch `v3-organimizer`, not released yet)
+- **Move subtitles next to videos** (on by default) on the Movies & TV tab.
+  `Subs` / `Subtitles` is not a Plex or Jellyfin standard; those apps want
+  a sidecar next to the video named `<video>.<lang>[.sdh|.forced].ext`
+  (for example `Star Trek Prodigy S02E01.en.srt` and
+  `Star Trek Prodigy S02E01.en.sdh.srt`). Organimizer now looks in the
+  active folder and in child folders (any depth, including RARBG-style
+  `Subs/<episode name>/2_English.srt`) plus loose scene-named files beside
+  the videos, for `.srt` / `.ass` / `.ssa` / `.vtt` / `.sub`+`.idx`.
+  Each file is matched to a video by `SxxExx`, the episode folder name,
+  or a unique movie title / the only video in the folder. Language and
+  SDH / HI / forced flags are taken from the name (`eng` / `English` / `en`
+  → `en`). Unmatched files are listed and left where they are.
+- The preview shows a clear from → to row for each move; you can untick
+  rows. When a video is being renamed, its subtitles follow the new name.
+  Existing files are never overwritten: a second English track uses `.eng`
+  or `.en.1`, not `en (1).srt`. Undo puts everything back.
+- Emptied `Subs` folders are left in place. An optional **Remove empty**
+  row is offered, unticked, and Apply removes that folder only if it is
+  actually empty. Turn **Move subtitles next to videos** off to keep the
+  pre-3.1.4 Rename-only behaviour (subtitles stay in their own folder).
+
+## 3.1.3 – Quick rename (branch `v3-organimizer`, published as a GitHub pre-release; Latest remains 3.0.9)
 - New **Quick rename** tab for a mixed folder of random-named photos, videos
   and (optionally) audio. Type a free-form prefix (`My Crap From_`) and a
   one-line template; files are renamed in place. The default template

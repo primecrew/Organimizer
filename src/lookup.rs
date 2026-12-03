@@ -990,7 +990,7 @@ mod tests {
         let root = PathBuf::from("/lib");
         let on = plex::build_plan(&root, &rows, &plex::Destination::default());
         let off =
-            plex::build_plan_opts(&root, &rows, &plex::Destination::default(), plex::PlexMode::FullSort, &[], false);
+            plex::build_plan_opts(&root, &rows, &plex::Destination::default(), plex::PlexMode::FullSort, &[], false, true);
         let dest = |p: &crate::plan::Plan, end: &str| {
             p.items
                 .iter()
