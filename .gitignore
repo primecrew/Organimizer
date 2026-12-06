@@ -46,6 +46,8 @@ dist/v3.1.3/*.exe
 dist/v3.1.4/*.exe
 !dist/v3.1.6/
 dist/v3.1.6/*.exe
+!dist/v3.1.7/
+dist/v3.1.7/*.exe
 
 # secrets / local environment (never commit)
 .env

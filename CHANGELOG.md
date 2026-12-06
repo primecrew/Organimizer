@@ -4,6 +4,14 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.1.7 – Check for duplicates next to Include subfolders (branch `v3-organimizer`)
+- On the Organize tab, **Check for duplicates** is in step 1 (Source &
+  filter), immediately to the right of **Include subfolders**, so it is
+  easier to find. Behaviour, tooltip, the ini key and the off-by-default
+  setting are unchanged. The collapsed Source summary mentions
+  “duplicates check on” when the option is on. Leave in place / Move to
+  `_Duplicates` stays in the preview Action column.
+
 ## 3.1.6 – Optional duplicate check on Organize (branch `v3-organimizer`)
 - **Check for duplicates** on the Organize tab only (off by default, saved
   in Organimizer.ini). Finds exact duplicate photos and videos (same

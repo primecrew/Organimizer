@@ -2502,11 +2502,20 @@ impl App {
     }
 
     fn source_section(&mut self, ui: &mut egui::Ui) {
-        let summary = if self.s.folder_trimmed().is_empty() {
-            "no folder chosen".to_string()
+        let mut parts: Vec<String> = Vec::new();
+        if self.s.folder_trimmed().is_empty() {
+            parts.push("no folder chosen".into());
         } else {
-            format!("{}{}", self.s.folder_trimmed(), if self.s.include_subfolders { "  (+ subfolders)" } else { "" })
-        };
+            let mut folder = self.s.folder_trimmed().to_string();
+            if self.s.include_subfolders {
+                folder.push_str("  (+ subfolders)");
+            }
+            parts.push(folder);
+        }
+        if self.s.check_for_duplicates {
+            parts.push("duplicates check on".into());
+        }
+        let summary = parts.join("  ·  ");
         let mut open = self.s.layout.source_open;
         step_section(ui, "1", "Source & filter", &summary, &mut open, |ui| {
             ui.horizontal(|ui| {
@@ -2538,6 +2547,15 @@ impl App {
                     "Off (default): only the files directly in this folder. On: also every subfolder; \
                      each folder containing photos/videos gets its own Month YYYY subfolders.",
                 );
+                if ui
+                    .checkbox(&mut self.s.check_for_duplicates, "Check for duplicates")
+                    .on_hover_text(
+                        "Off by default. When on, Organimizer looks for exact duplicate photos and videos (same bytes) among the files being sorted and in the date folders they would land in. Extras are left in place unless you choose Move to _Duplicates. Nothing is deleted. A hash is computed in the preview; you can stop it.",
+                    )
+                    .changed()
+                {
+                    self.save_settings();
+                }
                 ui.separator();
                 ui.label("File types");
                 egui::ComboBox::from_id_salt("file-types")
@@ -2808,16 +2826,6 @@ impl App {
                         "On: move each file into a date folder (e.g. “March 2024”) next to it. \
                          Off: only rename files where they are; no folders are created.",
                     );
-                ui.separator();
-                if ui
-                    .checkbox(&mut self.s.check_for_duplicates, "Check for duplicates")
-                    .on_hover_text(
-                        "Off by default. When on, Organimizer looks for exact duplicate photos and videos (same bytes) among the files being sorted and in the date folders they would land in. Extras are left in place unless you choose Move to _Duplicates. Nothing is deleted. A hash is computed in the preview; you can stop it.",
-                    )
-                    .changed()
-                {
-                    self.save_settings();
-                }
                 ui.add_enabled_ui(self.s.sort_into_folders, |ui| {
                     ui.separator();
                     ui.label("Date source").on_hover_text(

@@ -1,4 +1,4 @@
-# Organimizer 3.1.6
+# Organimizer 3.1.7
 
 By PrimeCrew Software. Formerly **PhotoSorter** (2.x; the last PhotoSorter
 release is [v2.0.5](https://github.com/primecrew/Organimizer/releases/tag/v2.0.5)).
@@ -43,7 +43,7 @@ deleted, and the last run can be undone.
   (insert, delete, remove, replace, regex, serialize/number, case, clean up,
   insert date, insert folder name and more), each with on/off, reorder,
   duplicate and delete.
-- **Check for duplicates** (Organize tab, 3.1.6, off by default): finds
+- **Check for duplicates** (Organize tab, 3.1.6, moved next to Include subfolders in 3.1.7, off by default): finds
   exact duplicate photos and videos (same bytes) among the files being
   sorted and already in the destination date folders. Preview marks extras
   as Duplicate of the keeper; Leave in place (default) or Move to
@@ -132,7 +132,7 @@ files, the old "PrimeCrew Organimizer" shortcut and a duplicate Add/Remove
 entry). Both contain README.txt, the offline user guide in `docs\`, LICENSE, COPYRIGHT and
 THIRD-PARTY-NOTICES.txt.
 
-End-user docs: `dist/v3.1.6/README.txt` (shipped as `README.txt` with a 3.1.6 build) and the packaged
+End-user docs: `dist/v3.1.7/README.txt` (shipped as `README.txt` with a 3.1.7 build) and the packaged
 HTML guide built from `docs/guide/` (shipped as `docs\index.html` next to the exe),
 together with `LICENSE`, `COPYRIGHT` and `dist/v3.1.0/THIRD-PARTY-NOTICES.txt` (generated at release; older copies are no longer kept in the tree); older versions' README.txt under `dist/v2.*` and `dist/v3.*`,
 v1 docs: `dist/README.txt`. Version history: [CHANGELOG.md](CHANGELOG.md).
@@ -158,8 +158,9 @@ TMDB.
    TMDB status; table with confidence dots; "Correct this file" panel;
    Apply / Undo bar).
 1. **Source & filter** – folder with the ☆/★ favorite toggle, include
-   subfolders (off by default since 2.0.4), file-type picker with a
-   summary + "Options…" button.
+   subfolders (off by default since 2.0.4), "Check for duplicates"
+   (off by default, immediately to the right of Include subfolders),
+   file-type picker with a summary + "Options…" button.
 2. **Rename rules** – ReNamer-style list: checkbox per rule, ⏶/⏷ reorder,
    duplicate, delete, ✏ inline editor, "➕ Add rule" menu, presets row.
 3. **Output folder** – "Sort into date folders" toggle + date source; a
@@ -291,7 +292,7 @@ THIRD-PARTY-NOTICES.txt from `cargo metadata`.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.1.0, 3.1.1, 3.1.2, 3.1.3, 3.1.4, 3.1.6.
+See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.1.0, 3.1.1, 3.1.2, 3.1.3, 3.1.4, 3.1.6, 3.1.7.
 
 ## License
 
