@@ -1,4 +1,4 @@
-# Organimizer 3.1.10
+# Organimizer 3.1.11
 
 By PrimeCrew Software. Formerly **PhotoSorter** (2.x; the last PhotoSorter
 release is [v2.0.5](https://github.com/primecrew/Organimizer/releases/tag/v2.0.5)).
@@ -33,8 +33,8 @@ with four tabs:
 Everything is shown in a preview first, nothing is ever overwritten or
 deleted, and the last run can be undone.
 
-> **Branch note:** 3.1.10 is a pre-release on `v3-organimizer`. `master` and
-> the Latest GitHub release remain 3.1.8. OpenSubtitles stays on
+> **Branch note:** 3.1.11 is the official Latest release. `master` and
+> `v3-organimizer` both point at it. OpenSubtitles stays on
 > `feature/opensubtitles` and is not in this release.
 >
 > **User guide:** [docs/guide/README.md](docs/guide/README.md)
@@ -139,15 +139,15 @@ deleted, and the last run can be undone.
   (no registry). PhotoSorter's `PhotoSorter.ini` is imported on first start
   and never modified.
 
-**Download (latest published release, 3.0.9):** `Organimizer-v3.0.9-win64.zip` (portable) or
-`Organimizer-v3.0.9-setup.exe` (installer: Start Menu › PrimeCrew Software ›
+**Download (latest published release, 3.1.11):** `Organimizer-v3.1.11-win64.zip` (portable) or
+`Organimizer-v3.1.11-setup.exe` (installer: Start Menu › PrimeCrew Software ›
 Organimizer, Add/Remove Programs "Organimizer"; it upgrades an installed
 PhotoSorter 2.x or Organimizer 3.0.0/3.0.1 and removes leftover program
 files, the old "PrimeCrew Organimizer" shortcut and a duplicate Add/Remove
 entry). Both contain README.txt, the offline user guide in `docs\`, LICENSE, COPYRIGHT and
 THIRD-PARTY-NOTICES.txt.
 
-End-user docs: `dist/v3.1.10/README.txt` (shipped as `README.txt` with a 3.1.10 build) and the packaged
+End-user docs: `dist/v3.1.11/README.txt` (shipped as `README.txt` with a 3.1.11 build) and the packaged
 HTML guide built from `docs/guide/` (shipped as `docs\index.html` next to the exe),
 together with `LICENSE`, `COPYRIGHT` and `dist/v3.1.0/THIRD-PARTY-NOTICES.txt` (generated at release; older copies are no longer kept in the tree); older versions' README.txt under `dist/v2.*` and `dist/v3.*`,
 v1 docs: `dist/README.txt`. Version history: [CHANGELOG.md](CHANGELOG.md).
@@ -307,7 +307,7 @@ THIRD-PARTY-NOTICES.txt from `cargo metadata`.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.1.0, 3.1.1, 3.1.2, 3.1.3, 3.1.4, 3.1.6, 3.1.7, 3.1.8, 3.1.9, 3.1.10.
+See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.1.0, 3.1.1, 3.1.2, 3.1.3, 3.1.4, 3.1.6, 3.1.7, 3.1.8, 3.1.9, 3.1.10, 3.1.11.
 
 ## License
 

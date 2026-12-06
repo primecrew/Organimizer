@@ -1916,7 +1916,7 @@ impl App {
                 });
                 self.favorites_menu(ui);
                 ui.menu_button("Tools", |ui| {
-                    if ui.button("Options…").on_hover_text("File types and date-detection priority").clicked() {
+                    if ui.button("Options…").on_hover_text("Appearance, updates, file dates and names, file types, TMDB, and date-detection priority").clicked() {
                         self.open_options();
                         ui.close();
                     }
@@ -3846,7 +3846,7 @@ impl App {
         let mut remember_layout = self.s.remember_layout;
         let fs = self.s.font_size;
         let modal = egui::Modal::new(egui::Id::unique("organimizer-options")).show(ctx, |ui| {
-            ui.set_width((fs * 40.0).min(ctx.content_rect().width() - 60.0));
+            ui.set_width((fs * 46.0).min(ctx.content_rect().width() - 60.0));
             ui.heading("Options");
             ui.add_space(6.0);
             let max_h = (ctx.content_rect().height() - fs * 9.0).max(fs * 10.0);
@@ -3907,7 +3907,7 @@ impl App {
                     keep_dates_checkbox(ui, &mut draft.keep_original_dates);
                     ui.label(
                         RichText::new(
-                            "On by default, and the same setting for Organize, Movies & TV and Game Screenshots.                              Also on each tab’s Apply bar.",
+                            "On by default, and the same setting for Organize, Quick rename, Movies & TV and Game Screenshots. Also on each tab’s Apply bar.",
                         )
                         .weak()
                         .small(),

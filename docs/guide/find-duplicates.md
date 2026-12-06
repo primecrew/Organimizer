@@ -2,6 +2,8 @@
 
 **Tools › Find duplicates…** opens a window that scans a folder you choose for **exact** duplicate photos and videos (the same bytes). It uses the same matching and keeper rules as **Check for duplicates** on the Organize and Quick rename tabs, but it is a standalone scan: it does not rename or sort anything unless you choose to move extras into a `_Duplicates` folder.
 
+![The Find duplicates window after a scan. The folder path and Include subfolders (on) are at the top, with Browse, Scan, and a preview of a keeper plus one extra. The extra is set to Leave in place, marked Duplicate of the keeper. Apply, Undo last run and Close sit at the bottom.](images/find-duplicates.png)
+
 Nothing is deleted or overwritten. **Leave in place** is report only. **Undo last run** puts a `_Duplicates` move back.
 
 ## Opening the window

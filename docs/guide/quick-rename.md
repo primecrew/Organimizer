@@ -4,7 +4,7 @@ The **Quick rename** tab is a simple way to rename a mixed folder in place: rand
 
 It does not replace the [Organize](organize.md) tab. Organize still has the full rename-rule editor and optional date folders; Quick rename never moves files into new folders.
 
-![The Quick rename tab in dark mode, with a prefix, date template, Everything-style type checkboxes and a live preview that includes a folder and a text file.](images/quick-rename.png)
+![The Quick rename tab in dark mode, with Include subfolders and Check for duplicates (off) on the same row, a prefix, a date template, Everything-style type checkboxes, and a live preview that includes photos, a video, a document and a folder.](images/quick-rename.png)
 
 ## A first run
 

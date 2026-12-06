@@ -4,7 +4,7 @@
 
 The **Game Screenshots** tab (3.1.1) renames Steam screenshots and, if you want, sorts them into folders. File and folder names come from templates you can edit, using the same token style as [Organize](organize.md) folder names. It uses the same preview, Apply confirmation and undo log as [Movies & TV](movies-and-tv.md).
 
-![The Game Screenshots tab before a scan. The header shows Organimizer 3.1.1. Three tabs sit under the header: Organize, Movies & TV, and Game Screenshots (selected). Step 1 is an empty Source row with Browse, Recent and Include subfolders. Step 2 is Full sort, destination Inside source folder, folder options Game folder and Date prefix (both on), plus filename and folder template fields. The folder template default is {YYYY}_{MM} {game}, with a live example 2026_11 American Truck Simulator. The empty table area invites you to choose a folder and click Scan.](images/game-screenshots-tab.png)
+![The Game Screenshots tab before a scan. The header shows Organimizer 3.1.11. Three tabs sit under the header: Organize, Movies & TV, and Game Screenshots (selected). Step 1 is an empty Source row with Browse, Recent and Include subfolders. Step 2 is Full sort, destination Inside source folder, folder options Game folder and Date prefix (both on), plus filename and folder template fields. The folder template default is {YYYY}_{MM} {game}, with a live example 2026_11 American Truck Simulator. The empty table area invites you to choose a folder and click Scan.](images/game-screenshots-tab.png)
 
 ## What it picks up
 

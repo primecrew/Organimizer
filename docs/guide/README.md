@@ -19,6 +19,7 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 - **Check for duplicates** on Quick rename (3.1.9, same place, its own off-by-default setting). Leave in place still applies the planned new name and only flags the extra; or move it to `_Duplicates` in the source folder. See [Quick rename](quick-rename.md#check-for-duplicates-optional).
 - **Find duplicates…** under Tools (3.1.9): scan a folder for exact duplicate photos and videos. Leave in place is report only; or move extras to `_Duplicates`. See [Find duplicates](find-duplicates.md).
 - **Use standard extensions** (3.1.10, Tools › Options › File names, on by default): `.jpeg` / `.jfif` / etc. become `.jpg`, and `.mpeg` / `.mpe` become `.mpg` (uppercase `.JPG` / `.JPEG` / `.MPG` become lowercase). Not a rename rule. See [Options](options.md#file-names).
+- **3.1.11** is the official Latest release of the 3.1.9 and 3.1.10 features. Help and screenshots are updated to match.
 
 ![The Organimizer main window on the Organize tab. The header shows the app icon, name and version. Step 1 has a folder path, Browse and Recent. Step 2 lists rename rules with Add rule and a preset box. Step 3 has Sort into date folders switched on. The preview table is empty below.](images/main-window.png)
 
@@ -33,7 +34,7 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 7. [Game Screenshots](game-screenshots.md): Steam screenshot names, game-name cache, templates, numbering, folders, Apply and Undo
 8. [Quick rename](quick-rename.md): prefix, template syntax, type selector, counters, optional Check for duplicates, preview, Apply and Undo
 9. [Find duplicates](find-duplicates.md): Tools › Find duplicates…, scan a folder, Leave in place (report only) or Move to `_Duplicates`
-10. [Options, safety and shortcuts](options.md): appearance, updates, Keep original dates, file types, portable or installed, what is never overwritten, keyboard shortcuts
+10. [Options, safety and shortcuts](options.md): appearance, updates, Keep original dates, File names (standard extensions), file types, portable or installed, what is never overwritten, keyboard shortcuts
 
 ## Opening this guide from the app
 
@@ -41,7 +42,7 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 
 **Help › Movies & TV naming…** opens the [Movies & TV](movies-and-tv.md) chapter. **Help › Game Screenshots…** opens the [Game Screenshots](game-screenshots.md) chapter. **Help › Quick rename…** and **Help › Find duplicates…** open those chapters. The TMDB link in Options opens [Getting a TMDB API key](lookup.md#getting-a-tmdb-api-key).
 
-![The Help menu open, with User Guide (F1) at the top, then Movies & TV naming, Check for updates, and About Organimizer.](images/help-menu.png)
+![The Help menu open, with User Guide (F1) at the top, then Movies & TV naming, Game Screenshots, Quick rename, Find duplicates, Check for updates, and About Organimizer.](images/help-menu.png)
 
 An [online copy of this user guide](https://github.com/primecrew/Organimizer/blob/v3-organimizer/docs/guide/README.md) is also on GitHub, if you want to read it in a browser without the app.
 

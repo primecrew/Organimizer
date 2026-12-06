@@ -149,7 +149,7 @@ Each subtitle is matched to a video by `SxxExx` in the name, by an episode-named
 
 The preview lists a clear from → to row for each file; you can untick rows. Unmatched subtitles are listed and left where they are. When a video is being renamed, its subtitles follow the new name. Existing files are never overwritten: a second English track is named `.eng` or `.en.1`, not `en (1).srt` (a ` (1)` before `.srt` can make some servers show the language as Unknown).
 
-![The Movies & TV tab after a scan of a Star Trek Prodigy season folder. Move subtitles next to videos is ticked. Scene-named files from Subs are proposed as Star Trek Prodigy - s02e01.en.srt and .en.sdh.srt next to the video; an unmatched commentary file is listed and left; Remove empty rows for the emptied Subs folders are offered, unticked.](images/movies-tv-subtitle-pickup.png)
+![The Movies & TV tab in Rename only after a scan of a Star Trek Prodigy season folder. Move subtitles next to videos is ticked. Scene-named files from Subs are proposed as Star Trek Prodigy (2021) - s02e01.en.srt and .en.sdh.srt next to the video; an unmatched commentary file is listed and left; Remove empty Subs is offered, unticked.](images/movies-tv-subtitle-pickup.png)
 
 Emptied `Subs` folders are left in place. If a folder would be empty after the move, an optional **Remove empty** row is offered, **unticked**. Apply removes it only if it is actually empty; Undo puts the empty folder back.
 

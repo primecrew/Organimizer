@@ -4,6 +4,18 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.1.11 – Official release of 3.1.9–3.1.10
+- Official Latest release of the 3.1.9 and 3.1.10 features: **Check for
+  duplicates** on Quick rename, **Tools › Find duplicates…**, **Use
+  standard extensions** in Tools › Options › File names, and recognition
+  of `.jfif` / `.jfi` / `.jif` / `.jpe` and `.mpe`.
+- Help and screenshots updated for those features (main tabs, Find
+  duplicates, Options › File names, Help menu).
+- Small UI polish: the Find duplicates window keeps a usable size with a
+  short hint before you scan; the Options window is a little wider so
+  the File names preference fits; the Tools › Options tooltip covers
+  every group; the File dates caption mentions Quick rename.
+
 ## 3.1.10 – Standard JPEG and MPEG extensions (branch `v3-organimizer`, pre-release)
 - **Use standard extensions: .jpeg/.jfif/etc. to .jpg, .mpeg/.mpe to .mpg**
   in Tools › Options › File names (on by default, saved in Organimizer.ini).

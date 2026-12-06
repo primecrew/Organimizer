@@ -4,7 +4,7 @@
 
 The **Organize** tab renames files with your rule chain and can move them into date folders next to where they already are. It is the same pipeline PhotoSorter used. For a mixed folder you only want to rename in place — without rules or date folders — use the [Quick rename](quick-rename.md) tab instead; this tab is unchanged.
 
-![The Organize tab with a folder chosen, no rename rules yet, Sort into date folders on with the Month YYYY template, and a preview of files ready to move into March 2024 and November 2024 folders.](images/organize-preview.png)
+![The Organize tab with D:/Photos/March-trip chosen, no rename rules yet, Sort into date folders on with the Month YYYY template, and a preview of files ready to move into March 2024 and November 2024. holiday.jpeg is planned as holiday.jpg with the note that the extension changes from .jpeg to .jpg.](images/organize-preview.png)
 
 ## 1. Choose a folder
 
@@ -52,7 +52,7 @@ Extras are marked **Duplicate of &lt;keeper&gt;**. The Action column has a dropd
 
 The same matching is also available on [Quick rename](quick-rename.md#check-for-duplicates-optional) (Leave in place still renames the extra) and under [Tools › Find duplicates…](find-duplicates.md) (Leave in place is report only).
 
-![The Organize tab with Check for duplicates immediately to the right of Include subfolders, turned on. The Source header reads “duplicates check on”. The preview chips show Files 2, Moved 1, Duplicates 1. A summary says one duplicate was found. The extra file is marked Leave in place with the note Duplicate of card.jpg; the keeper is set to move into July 2019.](images/organize-duplicates.png)
+![The Organize tab with Check for duplicates immediately to the right of Include subfolders, turned on. The Source header reads “duplicates check on”. The preview chips show Files 2, Moved 1, Duplicates 1. A summary says one duplicate was found. card-copy.jpg is marked Leave in place with the note Duplicate of card.jpg; the keeper, card.jpg, is set to move into July 2019.](images/organize-duplicates.png)
 
 ## 5. Check the preview
 

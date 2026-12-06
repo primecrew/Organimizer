@@ -82,8 +82,7 @@ impl App {
     pub(super) fn open_find_duplicates(&mut self) {
         self.find_dups.open = true;
         if self.find_dups.status.is_empty() {
-            self.find_dups.status =
-                "Choose a folder and click Scan. Only photos and videos are compared.".into();
+            self.find_dups.status = "Choose a folder and click Scan. Only photos and videos are compared.".into();
         }
     }
 
@@ -303,8 +302,9 @@ impl App {
         egui::Window::new("Find duplicates")
             .open(&mut open)
             .resizable(true)
-            .default_size([fs * 52.0, fs * 36.0])
-            .min_size([fs * 28.0, fs * 18.0])
+            .default_pos([fs * 8.0, fs * 7.0])
+            .default_size([fs * 56.0, fs * 40.0])
+            .min_size([fs * 36.0, fs * 24.0])
             .show(ctx, |ui| {
                 ui.add_enabled_ui(!busy, |ui| {
                     ui.horizontal(|ui| {
@@ -355,7 +355,16 @@ impl App {
                     }
                 }
                 ui.add_space(4.0);
-                self.find_dups_table(ui);
+                let has_groups =
+                    self.find_dups.plan.as_ref().is_some_and(|p| p.items.iter().any(|it| it.duplicate.is_some()));
+                if !has_groups {
+                    if self.find_dups.plan.is_some() {
+                        ui.label(RichText::new("No exact duplicate photos or videos in this folder.").weak());
+                    }
+                    ui.allocate_space(egui::vec2(0.0, (ui.available_height() - fs * 5.0).max(fs * 10.0)));
+                } else {
+                    self.find_dups_table(ui);
+                }
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     let n_move = self
@@ -398,96 +407,101 @@ impl App {
     fn find_dups_table(&mut self, ui: &mut egui::Ui) {
         let mut action_change: Option<(usize, DuplicateAction)> = None;
         if let Some(plan) = &self.find_dups.plan {
-        // One group at a time: the keeper, then its extras.
-        let mut extras: Vec<usize> = (0..plan.items.len()).filter(|&i| plan.items[i].duplicate.is_some()).collect();
-        if extras.is_empty() {
-            return;
-        }
-        extras.sort_by(|&a, &b| {
-            let da = plan.items[a].duplicate.as_ref().unwrap();
-            let db = plan.items[b].duplicate.as_ref().unwrap();
-            da.keeper.cmp(&db.keeper).then_with(|| plan.items[a].source.cmp(&plan.items[b].source))
-        });
-        let mut rows: Vec<usize> = Vec::new();
-        let mut last_keeper: Option<std::path::PathBuf> = None;
-        for &idx in &extras {
-            let k = plan.items[idx].duplicate.as_ref().unwrap().keeper.clone();
-            if last_keeper.as_ref() != Some(&k) {
-                if let Some(ki) = plan.items.iter().position(|it| it.source == k) {
-                    rows.push(ki);
-                }
-                last_keeper = Some(k);
+            // One group at a time: the keeper, then its extras.
+            let mut extras: Vec<usize> = (0..plan.items.len()).filter(|&i| plan.items[i].duplicate.is_some()).collect();
+            if extras.is_empty() {
+                return;
             }
-            rows.push(idx);
-        }
-        let fs = self.s.font_size;
-        {
-            let items = &plan.items;
-            egui_extras::TableBuilder::new(ui)
-                .striped(true)
-                .resizable(true)
-                .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-                .column(egui_extras::Column::initial(fs * 14.0).at_least(80.0).clip(true))
-                .column(egui_extras::Column::initial(fs * 14.0).at_least(80.0).clip(true))
-                .column(egui_extras::Column::initial(fs * 16.0).at_least(100.0).clip(true))
-                .column(egui_extras::Column::remainder().at_least(140.0).clip(true))
-                .header(fs * 1.6, |mut h| {
-                    h.col(|ui| {
-                        ui.strong("File");
-                    });
-                    h.col(|ui| {
-                        ui.strong("Folder");
-                    });
-                    h.col(|ui| {
-                        ui.strong("Notes");
-                    });
-                    h.col(|ui| {
-                        ui.strong("Action");
-                    });
-                })
-                .body(|mut body| {
-                    for &idx in &rows {
-                        let it = &items[idx];
-                        body.row(fs * 1.7, |mut row| {
-                            row.col(|ui| {
-                                ui.add(egui::Label::new(it.original_name()).truncate())
-                                    .on_hover_text(it.source.display().to_string());
-                            });
-                            row.col(|ui| {
-                                let folder = it.current_dir.strip_prefix(&plan.root)
-                                    .map(|p| p.display().to_string())
-                                    .unwrap_or_else(|_| it.current_dir.display().to_string());
-                                let folder = if folder.is_empty() { "·".into() } else { folder };
-                                ui.add(egui::Label::new(folder).truncate()).on_hover_text(it.current_dir.display().to_string());
-                            });
-                            row.col(|ui| {
-                                if let Some(d) = &it.duplicate {
-                                    ui.label(RichText::new(format!("Duplicate of {}", d.keeper_label)).color(amber()));
-                                } else {
-                                    ui.label(RichText::new("Keeper").strong());
-                                }
-                            });
-                            row.col(|ui| {
-                                if it.duplicate.is_some() {
-                                    let mut act = it.duplicate.as_ref().unwrap().action;
-                                    let labels = [DuplicateAction::Leave, DuplicateAction::MoveToDuplicates];
-                                    egui::ComboBox::from_id_salt(("fd-dup-act", idx))
-                                        .selected_text(act.label())
-                                        .width(fs * 10.0)
-                                        .show_ui(ui, |ui| {
-                                            for a in labels {
-                                                ui.selectable_value(&mut act, a, a.label());
-                                            }
-                                        });
-                                    if act != it.duplicate.as_ref().unwrap().action {
-                                        action_change = Some((idx, act));
-                                    }
-                                }
-                            });
-                        });
+            extras.sort_by(|&a, &b| {
+                let da = plan.items[a].duplicate.as_ref().unwrap();
+                let db = plan.items[b].duplicate.as_ref().unwrap();
+                da.keeper.cmp(&db.keeper).then_with(|| plan.items[a].source.cmp(&plan.items[b].source))
+            });
+            let mut rows: Vec<usize> = Vec::new();
+            let mut last_keeper: Option<std::path::PathBuf> = None;
+            for &idx in &extras {
+                let k = plan.items[idx].duplicate.as_ref().unwrap().keeper.clone();
+                if last_keeper.as_ref() != Some(&k) {
+                    if let Some(ki) = plan.items.iter().position(|it| it.source == k) {
+                        rows.push(ki);
                     }
-                });
-        }
+                    last_keeper = Some(k);
+                }
+                rows.push(idx);
+            }
+            let fs = self.s.font_size;
+            {
+                let items = &plan.items;
+                egui_extras::TableBuilder::new(ui)
+                    .striped(true)
+                    .resizable(true)
+                    .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+                    .column(egui_extras::Column::initial(fs * 14.0).at_least(80.0).clip(true))
+                    .column(egui_extras::Column::initial(fs * 14.0).at_least(80.0).clip(true))
+                    .column(egui_extras::Column::initial(fs * 16.0).at_least(100.0).clip(true))
+                    .column(egui_extras::Column::remainder().at_least(140.0).clip(true))
+                    .header(fs * 1.6, |mut h| {
+                        h.col(|ui| {
+                            ui.strong("File");
+                        });
+                        h.col(|ui| {
+                            ui.strong("Folder");
+                        });
+                        h.col(|ui| {
+                            ui.strong("Notes");
+                        });
+                        h.col(|ui| {
+                            ui.strong("Action");
+                        });
+                    })
+                    .body(|mut body| {
+                        for &idx in &rows {
+                            let it = &items[idx];
+                            body.row(fs * 1.7, |mut row| {
+                                row.col(|ui| {
+                                    ui.add(egui::Label::new(it.original_name()).truncate())
+                                        .on_hover_text(it.source.display().to_string());
+                                });
+                                row.col(|ui| {
+                                    let folder = it
+                                        .current_dir
+                                        .strip_prefix(&plan.root)
+                                        .map(|p| p.display().to_string())
+                                        .unwrap_or_else(|_| it.current_dir.display().to_string());
+                                    let folder = if folder.is_empty() { "·".into() } else { folder };
+                                    ui.add(egui::Label::new(folder).truncate())
+                                        .on_hover_text(it.current_dir.display().to_string());
+                                });
+                                row.col(|ui| {
+                                    if let Some(d) = &it.duplicate {
+                                        ui.label(
+                                            RichText::new(format!("Duplicate of {}", d.keeper_label)).color(amber()),
+                                        );
+                                    } else {
+                                        ui.label(RichText::new("Keeper").strong());
+                                    }
+                                });
+                                row.col(|ui| {
+                                    if it.duplicate.is_some() {
+                                        let mut act = it.duplicate.as_ref().unwrap().action;
+                                        let labels = [DuplicateAction::Leave, DuplicateAction::MoveToDuplicates];
+                                        egui::ComboBox::from_id_salt(("fd-dup-act", idx))
+                                            .selected_text(act.label())
+                                            .width(fs * 10.0)
+                                            .show_ui(ui, |ui| {
+                                                for a in labels {
+                                                    ui.selectable_value(&mut act, a, a.label());
+                                                }
+                                            });
+                                        if act != it.duplicate.as_ref().unwrap().action {
+                                            action_change = Some((idx, act));
+                                        }
+                                    }
+                                });
+                            });
+                        }
+                    });
+            }
         }
         if let (Some(plan), Some((i, act))) = (self.find_dups.plan.as_mut(), action_change) {
             organimizer::duplicates::set_action(plan, i, act);
