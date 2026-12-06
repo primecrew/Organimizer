@@ -5,7 +5,7 @@ Organimizer is a Windows app from PrimeCrew Software (formerly PhotoSorter). It 
 - **Organize** renames files with an ordered list of rules and can sort them into date folders such as `March 2024`. Optional **Check for duplicates** (next to Include subfolders, off by default) finds exact duplicate photos and videos.
 - **Movies & TV** organizes movies and TV episodes into the folder layout Plex, Jellyfin, Emby and Kodi expect. **Move subtitles next to videos** (on by default) picks up files from a `Subs` / `Subtitles` folder.
 - **Game Screenshots** renames Steam screenshots with the game name, date and a per-game number, using editable filename and folder templates (default folder `{YYYY}_{MM} {game}`; Game folder / Date prefix, or your own). **Game catalog…** browses every cached game even when no folder is scanned.
-- **Quick rename** renames a mixed folder in place with a free-form prefix and a date / counter template, without using the Organize rule editor.
+- **Quick rename** renames a mixed folder in place with a free-form prefix and a date / counter template, without using the Organize rule editor. Optional **Check for duplicates** (next to Include subfolders, off by default) flags exact duplicate photos and videos; Leave in place still renames them.
 
 You always check a preview first. Nothing changes on disk until you click **Apply** and confirm. **Undo last run** puts everything back.
 
@@ -16,6 +16,8 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 - **Quick rename** — mixed folders, a prefix and a date / counter template. See [Quick rename](quick-rename.md).
 - **Move subtitles next to videos** on Movies & TV (on by default), including `Subs` / `Subtitles` folders. See [Movies & TV](movies-and-tv.md).
 - **Check for duplicates** on Organize, in the Source step next to Include subfolders (off by default). Leave extras in place or move them to `_Duplicates`. Nothing is deleted; Undo restores moves. See [Organize](organize.md#check-for-duplicates-optional).
+- **Check for duplicates** on Quick rename (3.1.9, same place, its own off-by-default setting). Leave in place still applies the planned new name and only flags the extra; or move it to `_Duplicates` in the source folder. See [Quick rename](quick-rename.md#check-for-duplicates-optional).
+- **Find duplicates…** under Tools (3.1.9): scan a folder for exact duplicate photos and videos. Leave in place is report only; or move extras to `_Duplicates`. See [Find duplicates](find-duplicates.md).
 
 ![The Organimizer main window on the Organize tab. The header shows the app icon, name and version. Step 1 has a folder path, Browse and Recent. Step 2 lists rename rules with Add rule and a preset box. Step 3 has Sort into date folders switched on. The preview table is empty below.](images/main-window.png)
 
@@ -28,14 +30,15 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 5. [Movies & TV](movies-and-tv.md): Rename only or Full sort, naming, folder fixes, Episode titles, subtitle pickup, amber and red rows, Apply and Undo
 6. [Looking up titles on TMDB](lookup.md): the optional online lookup, and how to get a free API key
 7. [Game Screenshots](game-screenshots.md): Steam screenshot names, game-name cache, templates, numbering, folders, Apply and Undo
-8. [Quick rename](quick-rename.md): prefix, template syntax, type selector, counters, preview, Apply and Undo
-9. [Options, safety and shortcuts](options.md): appearance, updates, Keep original dates, file types, portable or installed, what is never overwritten, keyboard shortcuts
+8. [Quick rename](quick-rename.md): prefix, template syntax, type selector, counters, optional Check for duplicates, preview, Apply and Undo
+9. [Find duplicates](find-duplicates.md): Tools › Find duplicates…, scan a folder, Leave in place (report only) or Move to `_Duplicates`
+10. [Options, safety and shortcuts](options.md): appearance, updates, Keep original dates, file types, portable or installed, what is never overwritten, keyboard shortcuts
 
 ## Opening this guide from the app
 
 **Help › User Guide** (or **F1**) opens this guide. The installer and the portable zip include a copy in the `docs` folder next to the program, so it works offline. Without that copy, the app opens the [online guide on GitHub](https://github.com/primecrew/Organimizer/blob/v3-organimizer/docs/guide/README.md).
 
-**Help › Movies & TV naming…** opens the [Movies & TV](movies-and-tv.md) chapter. **Help › Game Screenshots…** opens the [Game Screenshots](game-screenshots.md) chapter. The TMDB link in Options opens [Getting a TMDB API key](lookup.md#getting-a-tmdb-api-key).
+**Help › Movies & TV naming…** opens the [Movies & TV](movies-and-tv.md) chapter. **Help › Game Screenshots…** opens the [Game Screenshots](game-screenshots.md) chapter. **Help › Quick rename…** and **Help › Find duplicates…** open those chapters. The TMDB link in Options opens [Getting a TMDB API key](lookup.md#getting-a-tmdb-api-key).
 
 ![The Help menu open, with User Guide (F1) at the top, then Movies & TV naming, Check for updates, and About Organimizer.](images/help-menu.png)
 

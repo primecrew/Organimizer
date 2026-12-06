@@ -89,6 +89,9 @@ pub struct QuickSettings {
     /// Used when Auto finds no date.
     pub fallback: Fallback,
     pub recent: Vec<String>,
+    /// 3.1.9: find exact duplicate photos and videos among the files being
+    /// renamed (off by default). Independent of the Organize-tab checkbox.
+    pub check_for_duplicates: bool,
 }
 
 impl Default for QuickSettings {
@@ -109,6 +112,7 @@ impl Default for QuickSettings {
             custom_extensions: String::new(),
             fallback: Fallback::Modified,
             recent: Vec::new(),
+            check_for_duplicates: false,
         }
     }
 }

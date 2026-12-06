@@ -1,4 +1,4 @@
-# Organimizer 3.1.8
+# Organimizer 3.1.9
 
 By PrimeCrew Software. Formerly **PhotoSorter** (2.x; the last PhotoSorter
 release is [v2.0.5](https://github.com/primecrew/Organimizer/releases/tag/v2.0.5)).
@@ -25,14 +25,16 @@ with four tabs:
   A name you type is saved and never looked up again. **Game catalog…** browses the whole cache even when no folder is scanned.
 - **Quick rename** (3.1.3) – rename a mixed folder in place with a free-form
   prefix and a date / counter template (default `{YYYY}{MM}{DD} {n:3}`), with
-  optional audio. The Organize rule editor is unchanged.
+  optional audio. The Organize rule editor is unchanged. Optional **Check for
+  duplicates** (3.1.9, next to Include subfolders, off by default, own ini
+  key) flags exact duplicate photos and videos; Leave in place still
+  renames them, or extras can move to `_Duplicates` in the source folder.
 
 Everything is shown in a preview first, nothing is ever overwritten or
 deleted, and the last run can be undone.
 
-> **Branch note:** As of 3.1.8, `master` matches `v3-organimizer` through
-> 3.1.8. This is the official Latest GitHub release since 3.0.9. 3.1.3–3.1.7
-> were also published as pre-releases for testing. OpenSubtitles stays on
+> **Branch note:** 3.1.9 is a pre-release on `v3-organimizer`. `master` and
+> the Latest GitHub release remain 3.1.8. OpenSubtitles stays on
 > `feature/opensubtitles` and is not in this release.
 >
 > **User guide:** [docs/guide/README.md](docs/guide/README.md)
@@ -48,6 +50,14 @@ deleted, and the last run can be undone.
   sorted and already in the destination date folders. Preview marks extras
   as Duplicate of the keeper; Leave in place (default) or Move to
   `_Duplicates`. Nothing is deleted; Undo restores moves.
+- **Check for duplicates** on Quick rename (3.1.9, off by default, own
+  setting): same matching among the files being renamed. Leave in place
+  still applies the planned new name and only flags the extra; or Move to
+  `_Duplicates` in the source folder.
+- **Find duplicates…** (Tools menu, 3.1.9): scan a folder (Include
+  subfolders on by default) for exact duplicate photos and videos.
+  Leave in place is report only; or Move to `_Duplicates` in that folder.
+  Progress and cancel; nothing is deleted; Undo restores moves.
 - **Date folders**: `Month YYYY` by default, other ready-made layouts, a
   folder-name builder, an Advanced template field, and nested folders
   (`2024\03 March`). Dates come from filename, EXIF / video metadata,
@@ -132,7 +142,7 @@ files, the old "PrimeCrew Organimizer" shortcut and a duplicate Add/Remove
 entry). Both contain README.txt, the offline user guide in `docs\`, LICENSE, COPYRIGHT and
 THIRD-PARTY-NOTICES.txt.
 
-End-user docs: `dist/v3.1.8/README.txt` (shipped as `README.txt` with a 3.1.8 build) and the packaged
+End-user docs: `dist/v3.1.9/README.txt` (shipped as `README.txt` with a 3.1.9 build) and the packaged
 HTML guide built from `docs/guide/` (shipped as `docs\index.html` next to the exe),
 together with `LICENSE`, `COPYRIGHT` and `dist/v3.1.0/THIRD-PARTY-NOTICES.txt` (generated at release; older copies are no longer kept in the tree); older versions' README.txt under `dist/v2.*` and `dist/v3.*`,
 v1 docs: `dist/README.txt`. Version history: [CHANGELOG.md](CHANGELOG.md).
@@ -292,7 +302,7 @@ THIRD-PARTY-NOTICES.txt from `cargo metadata`.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.1.0, 3.1.1, 3.1.2, 3.1.3, 3.1.4, 3.1.6, 3.1.7, 3.1.8.
+See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.1.0, 3.1.1, 3.1.2, 3.1.3, 3.1.4, 3.1.6, 3.1.7, 3.1.8, 3.1.9.
 
 ## License
 

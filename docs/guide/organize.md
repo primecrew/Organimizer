@@ -50,6 +50,8 @@ For each group, the **keeper** is the file with the earliest date (the same date
 
 Extras are marked **Duplicate of &lt;keeper&gt;**. The Action column has a dropdown: **Leave in place** (the default — the file is not moved or renamed) or **Move to _Duplicates**. **Move to _Duplicates** puts the file in a `_Duplicates` folder inside that file’s destination root (next to the Month YYYY folder), keeping any subfolders relative to that root, with ` (n)` if the name is taken. You can untick a row so Apply skips it. Nothing is deleted. The preview shows how many duplicates were found and how much space they take. Undo puts a _Duplicates move back.
 
+The same matching is also available on [Quick rename](quick-rename.md#check-for-duplicates-optional) (Leave in place still renames the extra) and under [Tools › Find duplicates…](find-duplicates.md) (Leave in place is report only).
+
 ![The Organize tab with Check for duplicates immediately to the right of Include subfolders, turned on. The Source header reads “duplicates check on”. The preview chips show Files 2, Moved 1, Duplicates 1. A summary says one duplicate was found. The extra file is marked Leave in place with the note Duplicate of card.jpg; the keeper is set to move into July 2019.](images/organize-duplicates.png)
 
 ## 5. Check the preview

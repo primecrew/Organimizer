@@ -24,7 +24,7 @@ use crate::rename::{
 };
 use crate::template::{DEFAULT_TEMPLATE, format_folder_parts, sorted_levels};
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
     /// Will be moved to `dest_path`.
     Move,
@@ -36,8 +36,8 @@ pub enum Status {
     Error(String),
     /// Month-folder sorting is off and the rules do not change the name.
     Unchanged,
-    /// 3.1.6: exact duplicate of another file (Organize tab). Left in place
-    /// unless the user chooses Move to _Duplicates.
+    /// 3.1.6+: exact duplicate of another file. Left in place (Organize /
+    /// Find duplicates) unless the user chooses Move to _Duplicates.
     Duplicate,
 }
 
@@ -54,10 +54,11 @@ impl Status {
     }
 }
 
-/// What to do with an Organize-tab exact duplicate (3.1.6).
+/// What to do with an exact duplicate (Organize, Quick rename, Find duplicates).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DuplicateAction {
-    /// Default: do not move or rename this file.
+    /// Default. Organize / Find duplicates: do not move or rename.
+    /// Quick rename: still apply the planned in-place rename, only flag it.
     Leave,
     /// Move it to `_Duplicates` under the destination root.
     MoveToDuplicates,
@@ -79,6 +80,14 @@ pub struct DuplicateMark {
     pub keeper_label: String,
     pub size: u64,
     pub action: DuplicateAction,
+    /// Status and destination restored when the user picks Leave in place.
+    /// On Organize / Find duplicates this is `Status::Duplicate` (do not
+    /// move or rename). On Quick rename it is the planned in-place rename.
+    pub leave_status: Status,
+    pub leave_dest_dir: PathBuf,
+    pub leave_dest_path: PathBuf,
+    pub leave_new_name: String,
+    pub leave_renamed_for_collision: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -110,7 +119,7 @@ pub struct PlanItem {
     pub remove_if_empty: bool,
     /// When false, Apply skips this row (Organize per-row untick). Default true.
     pub include: bool,
-    /// 3.1.6: this file is an exact duplicate of `keeper` (Organize tab).
+    /// 3.1.6+: this file is an exact duplicate of `keeper`.
     pub duplicate: Option<DuplicateMark>,
 }
 

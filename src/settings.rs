@@ -181,6 +181,20 @@ impl Theme {
     }
 }
 
+/// Tools › Find duplicates (`[FindDuplicates]`, 3.1.9).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FindDupSettings {
+    pub source: String,
+    /// Default true (unlike Organize / Quick rename).
+    pub include_subfolders: bool,
+}
+
+impl Default for FindDupSettings {
+    fn default() -> Self {
+        FindDupSettings { source: String::new(), include_subfolders: true }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub last_folder: String,
@@ -194,7 +208,7 @@ pub struct Settings {
     /// Move files into Month YYYY folders (false = rename in place only).
     pub sort_into_folders: bool,
     /// 3.1.6: on the Organize tab, find exact duplicate image/video files
-    /// (off by default). Not used on other tabs.
+    /// (off by default). The Quick rename tab has its own key.
     pub check_for_duplicates: bool,
     /// Ordered rename rules (may be empty).
     pub rules: Vec<RuleSpec>,
@@ -225,6 +239,8 @@ pub struct Settings {
     pub games: GameSettings,
     /// Quick rename tab (`[QuickRename]`, 3.1.3+).
     pub quick: QuickSettings,
+    /// Tools › Find duplicates (`[FindDuplicates]`, 3.1.9).
+    pub find_dups: FindDupSettings,
     /// Last top-level tab: "organize", "plex", "games" or "quick".
     pub mode: String,
     /// 3.0.6: last folders used on the Organize tab, most recent first
@@ -266,6 +282,7 @@ impl Default for Settings {
             plex: PlexSettings::default(),
             games: GameSettings::default(),
             quick: QuickSettings::default(),
+            find_dups: FindDupSettings::default(),
             mode: "organize".into(),
             recent_folders: Vec::new(),
             check_for_updates: true,
@@ -676,6 +693,9 @@ impl Settings {
         if let Some(v) = qget("include_subfolders").and_then(parse_bool) {
             q.include_subfolders = v;
         }
+        if let Some(v) = qget("quick_rename_check_for_duplicates").and_then(parse_bool) {
+            q.check_for_duplicates = v;
+        }
         if let Some(v) = qget("prefix") {
             q.prefix = v.to_string();
         }
@@ -713,6 +733,13 @@ impl Settings {
             q.fallback = v;
         }
         q.recent = recent_from(d.get("quickrename"));
+        let fget = |k: &str| get("findduplicates", k);
+        if let Some(v) = fget("source") {
+            s.find_dups.source = v.to_string();
+        }
+        if let Some(v) = fget("include_subfolders").and_then(parse_bool) {
+            s.find_dups.include_subfolders = v;
+        }
         if let Some(v) = get("window", "mode").filter(|v| matches!(*v, "organize" | "plex" | "games" | "quick")) {
             s.mode = v.to_string();
         }
@@ -1274,6 +1301,12 @@ source = {quick_source}
 ; Also scan subfolders (each file is still renamed where it is).
 ; Allowed: true / false. Default: false
 include_subfolders = {quick_sub}
+; On the Quick rename tab, look for exact duplicate photos and videos
+; (same bytes) among the files being renamed. Off by default: nothing
+; is hashed until you tick Check for duplicates. Extras are still
+; renamed in place unless you choose Move to _Duplicates; nothing is
+; deleted. Allowed: true / false. Default: false
+quick_rename_check_for_duplicates = {quick_check_dups}
 ; Text prepended to every new name, before the template. Characters not
 ; allowed in Windows names (\ / : * ? " < > | and control characters) are
 ; replaced with _. Default: empty
@@ -1322,6 +1355,15 @@ fallback = {quick_fallback}
 ; Last folders used on this tab (Recent list), most recent first,
 ; at most 4. Default: empty
 {quick_recent}
+
+; ---------------------------------------------------------------------------
+; [FindDuplicates] - Tools › Find duplicates (3.1.9)
+; ---------------------------------------------------------------------------
+[FindDuplicates]
+; Last folder scanned in the Find duplicates window. Default: empty
+source = {find_dups_source}
+; Also scan subfolders. Allowed: true / false. Default: true
+include_subfolders = {find_dups_sub}
 
 ; ---------------------------------------------------------------------------
 ; Presets: [Preset:Name] sections, saved from the app. Each holds a whole
@@ -1421,6 +1463,9 @@ fallback = {quick_fallback}
             quick_custom_extensions = one(&self.quick.custom_extensions),
             quick_fallback = self.quick.fallback.key(),
             quick_recent = recent_ini(&self.quick.recent),
+            quick_check_dups = self.quick.check_for_duplicates,
+            find_dups_source = one(&self.find_dups.source),
+            find_dups_sub = self.find_dups.include_subfolders,
             recent_general = recent_ini(&self.recent_folders),
             check_for_updates = self.check_for_updates,
             last_update_check = one(&self.last_update_check),
@@ -1812,9 +1857,17 @@ mod tests {
         let text = Settings::default().to_ini();
         assert!(!Settings::default().check_for_duplicates, "duplicate check is off by default");
         assert!(text.contains("check_for_duplicates = false"));
+        assert!(!Settings::default().quick.check_for_duplicates, "Quick rename duplicate check is off by default");
+        assert!(text.contains("quick_rename_check_for_duplicates = false"));
+        assert!(Settings::default().find_dups.include_subfolders, "Find duplicates includes subfolders by default");
         assert_eq!(Settings::from_ini(&text), Settings::default());
         assert!(!Settings::from_ini("[General]\nlast_folder = D:\\Pictures\n").check_for_duplicates);
         assert!(Settings::from_ini("[Output]\ncheck_for_duplicates = true\n").check_for_duplicates);
+        assert!(!Settings::from_ini("[General]\nlast_folder = D:\\Pictures\n").quick.check_for_duplicates);
+        assert!(Settings::from_ini("[QuickRename]\nquick_rename_check_for_duplicates = true\n").quick.check_for_duplicates);
+        let fd = Settings::from_ini("[FindDuplicates]\ninclude_subfolders = false\nsource = D:\\Inbox\n");
+        assert!(!fd.find_dups.include_subfolders);
+        assert_eq!(fd.find_dups.source, r"D:\Inbox");
 
         let lines: Vec<&str> = text.lines().collect();
         for (i, l) in lines.iter().enumerate() {

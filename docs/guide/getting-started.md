@@ -2,12 +2,12 @@
 
 [Back to the guide](README.md)
 
-Organimizer 3.1.8 runs on Windows 10 and 11. It is not code-signed, so Windows may show “Windows protected your PC” the first time. Click **More info › Run anyway** after checking the SHA-256 published with the release.
+Organimizer 3.1.9 runs on Windows 10 and 11. It is not code-signed, so Windows may show “Windows protected your PC” the first time. Click **More info › Run anyway** after checking the SHA-256 published with the release.
 
 ## Install or unzip
 
-- **Installer:** run `Organimizer-v3.1.8-setup.exe`. The default is a per-user install (no administrator rights) in `%LOCALAPPDATA%\Programs\Organimizer`. You can also install for everyone in Program Files. The Start Menu shortcut is **PrimeCrew Software › Organimizer**.
-- **Portable zip:** unzip `Organimizer-v3.1.8-win64.zip` anywhere you like and run `Organimizer.exe`. Nothing is written to the registry.
+- **Installer:** run `Organimizer-v3.1.9-setup.exe`. The default is a per-user install (no administrator rights) in `%LOCALAPPDATA%\Programs\Organimizer`. You can also install for everyone in Program Files. The Start Menu shortcut is **PrimeCrew Software › Organimizer**.
+- **Portable zip:** unzip `Organimizer-v3.1.9-win64.zip` anywhere you like and run `Organimizer.exe`. Nothing is written to the registry.
 
 Either way, this user guide sits in the `docs` folder next to `Organimizer.exe`. **Help › User Guide** (F1) opens `docs\index.html` in your browser.
 
@@ -37,7 +37,8 @@ Four tabs sit under the header:
 - **Organize** — the PhotoSorter pipeline: rename rules, then optional date folders. See [Organize](organize.md).
 - **Movies & TV** — scan a folder of movies or episodes, check proposals, then rename in place or build the media-server folders. See [Movies & TV](movies-and-tv.md).
 - **Game Screenshots** — scan a folder of Steam screenshots, check the game names and new file names, then rename in place or sort into date-prefixed game folders (default `2026_11 GameName`). **Game catalog…** lists every cached game even when no folder is scanned. See [Game Screenshots](game-screenshots.md).
-- **Quick rename** — rename a mixed folder of photos, videos, documents and (optionally) other types in place, with a prefix such as `My Crap From_` and a date / counter template. See [Quick rename](quick-rename.md).
+- **Quick rename** — rename a mixed folder of photos, videos, documents and (optionally) other types in place, with a prefix such as `My Crap From_` and a date / counter template. Optional **Check for duplicates** (next to Include subfolders, off by default) flags exact duplicate photos and videos; Leave in place still renames them. See [Quick rename](quick-rename.md).
+- **Find duplicates** — **Tools › Find duplicates…** scans a folder for exact duplicate photos and videos. Leave in place is report only; or move extras to `_Duplicates`. See [Find duplicates](find-duplicates.md).
 
 ![The Organize tab after choosing a folder. Browse, Recent and Favorites are at the top, the rule list in the middle, date-folder options under step 3, and a live preview of current and new names at the bottom.](images/organize-tab.png)
 
@@ -74,6 +75,9 @@ Nothing is overwritten or deleted. If a new name is already taken, Organimizer a
 2. Choose a folder of mixed files (random photo names, UUID-named videos, voice clips, …).
 3. Leave **Images** and **Video** on. Tick **Audio**, **Documents**, **Folders**, **Everything** or **Custom** if you need those types.
 4. Type a prefix if you want one (`My Crap From_`) and keep or edit the template (default `{YYYY}{MM}{DD} {n:3}`).
-5. Check the live preview. Click **Apply** and confirm. Files are renamed in place; **Undo last run** puts the original names back.
+5. Optionally tick **Check for duplicates** (next to Include subfolders, off by default) if you want exact duplicate photos and videos flagged. Leave in place still renames them; or choose Move to `_Duplicates`.
+6. Check the live preview. Click **Apply** and confirm. Files are renamed in place; **Undo last run** puts the original names back.
+
+To only look for duplicates, without renaming, use **Tools › Find duplicates…**. Pick a folder (Include subfolders is on by default), click **Scan**, then Leave in place (report only) or Move to `_Duplicates`. See [Find duplicates](find-duplicates.md).
 
 Next: [Organize](organize.md)

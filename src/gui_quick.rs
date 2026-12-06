@@ -6,10 +6,13 @@ use super::v3::recent_menu;
 use super::*;
 use organimizer::date_source::Fallback;
 use organimizer::filetypes::Filter;
+use organimizer::duplicates::{self, AnnotateOpts};
+use organimizer::plan::DuplicateAction;
 use organimizer::quick_rename::{
     CounterMode, DEFAULT_TEMPLATE, ILLEGAL_CHARS_HELP, TOKEN_LEGEND, build_plan, check_template, collect_folders,
     example_name, file_filter,
 };
+use organimizer::scan;
 use organimizer::settings::push_recent;
 use std::sync::mpsc;
 
@@ -106,12 +109,13 @@ impl App {
 
     fn quick_signature(&self) -> String {
         format!(
-            "{}|{:?}|{:?}|{:?}|{}|{:?}",
+            "{}|{:?}|{:?}|{:?}|{}|{}|{:?}",
             self.quick_scan_sig(),
             self.s.quick.prefix,
             self.s.quick.template,
             self.s.quick.counter,
             self.s.quick.fallback.key(),
+            self.s.quick.check_for_duplicates,
             self.s.date.order
         )
     }
@@ -268,7 +272,7 @@ impl App {
                 Vec::new()
             };
             let mut t = Ticker::new();
-            let plan = build_plan(&root, &sc.files, &folder_list, &settings, &date, &cancel, &mut |i, n| {
+            let mut plan = build_plan(&root, &sc.files, &folder_list, &settings, &date, &cancel, &mut |i, n| {
                 if t.due() {
                     let _ = tx.send(QuickMsg::Progress {
                         text: format!("Planning {i} / {n}"),
@@ -277,6 +281,29 @@ impl App {
                     ctx.request_repaint();
                 }
             });
+            if settings.check_for_duplicates && !cancel.load(Ordering::Relaxed) {
+                for it in &mut plan.items {
+                    it.base_dir = root.clone();
+                }
+                let exts: Vec<String> = scan::MEDIA_EXTENSIONS.iter().map(|s| (*s).to_string()).collect();
+                let mut t = Ticker::new();
+                let _ = duplicates::annotate_plan_with(
+                    &mut plan,
+                    &exts,
+                    &date,
+                    &cancel,
+                    &mut |i, n| {
+                        if t.due() {
+                            let _ = tx.send(QuickMsg::Progress {
+                                text: format!("Checking for duplicates… {i} / {n}"),
+                                frac: if n == 0 { 1.0 } else { i as f32 / n as f32 },
+                            });
+                            ctx.request_repaint();
+                        }
+                    },
+                    AnnotateOpts { scan_dest_folders: false, leave_keeps_planned: true },
+                );
+            }
             let cancelled = cancel.load(Ordering::Relaxed);
             let _ = tx.send(QuickMsg::Planned { plan, scan: sc, cancelled });
         }));
@@ -350,13 +377,24 @@ impl App {
                         "Preview canceled (partial results shown; Apply is disabled). Click “Refresh preview” to run it again.".into()
                     } else {
                         format!(
-                            "Preview: {} files in {} folder{} — {} would be renamed, {} unchanged, {} without a date. Nothing has been changed yet.",
+                            "Preview: {} files in {} folder{} — {} would be renamed, {} unchanged, {} without a date{}{}. Nothing has been changed yet.",
                             c.total,
                             scan.dirs,
                             if scan.dirs == 1 { "" } else { "s" },
                             c.renamed,
                             c.already_sorted + c.unchanged,
-                            c.no_date
+                            c.no_date,
+                            if c.duplicates > 0 { ", " } else { "" },
+                            if c.duplicates > 0 {
+                                organimizer::duplicates::DuplicateSummary {
+                                    groups: 0,
+                                    extras: c.duplicates,
+                                    bytes: c.duplicate_bytes,
+                                }
+                                .label()
+                            } else {
+                                String::new()
+                            }
                         )
                     };
                     self.quick.plan_cancelled = cancelled;
@@ -445,15 +483,20 @@ impl App {
     }
 
     fn quick_source_section(&mut self, ui: &mut egui::Ui) {
-        let summary = if self.s.quick.source_trimmed().is_empty() {
-            "no folder chosen".to_string()
+        let mut parts: Vec<String> = Vec::new();
+        if self.s.quick.source_trimmed().is_empty() {
+            parts.push("no folder chosen".into());
         } else {
-            format!(
-                "{}{}",
-                self.s.quick.source_trimmed(),
-                if self.s.quick.include_subfolders { "  (+ subfolders)" } else { "" }
-            )
-        };
+            let mut folder = self.s.quick.source_trimmed().to_string();
+            if self.s.quick.include_subfolders {
+                folder.push_str("  (+ subfolders)");
+            }
+            parts.push(folder);
+        }
+        if self.s.quick.check_for_duplicates {
+            parts.push("duplicates check on".into());
+        }
+        let summary = parts.join("  ·  ");
         let mut open = true;
         step_section(ui, "1", "Folder & types", &summary, &mut open, |ui| {
             ui.horizontal(|ui| {
@@ -482,6 +525,15 @@ impl App {
                 ui.checkbox(&mut self.s.quick.include_subfolders, "Include subfolders").on_hover_text(
                     "Off (default): only the files (and, if Folders is ticked, the folders) directly in this folder.                      On: also every subfolder; files are renamed in place. Subfolders themselves are only renamed                      when Folders is ticked (deepest first).",
                 );
+                if ui
+                    .checkbox(&mut self.s.quick.check_for_duplicates, "Check for duplicates")
+                    .on_hover_text(
+                        "Off by default. When on, Organimizer looks for exact duplicate photos and videos (same bytes) among the files being renamed. Extras are still renamed in place unless you choose Move to _Duplicates. Nothing is deleted. A hash is computed in the preview; you can stop it.",
+                    )
+                    .changed()
+                {
+                    self.save_settings();
+                }
                 ui.separator();
                 ui.label("Types");
             });
@@ -758,88 +810,146 @@ impl App {
             ).weak());
             return;
         };
-        let items = &plan.items;
-        if items.is_empty() {
+        if plan.items.is_empty() {
             ui.label(RichText::new("No matching media files in this folder.").weak());
             return;
         }
+        let counts = plan.counts();
+        if counts.duplicates > 0 {
+            ui.label(
+                RichText::new(format!(
+                    "{} — extras are still renamed in place (default) or moved to a _Duplicates folder. Nothing is deleted.",
+                    organimizer::duplicates::DuplicateSummary {
+                        groups: 0,
+                        extras: counts.duplicates,
+                        bytes: counts.duplicate_bytes,
+                    }
+                    .label()
+                ))
+                .color(amber())
+                .small(),
+            );
+        }
         let fs = self.s.font_size;
-        egui_extras::TableBuilder::new(ui)
-            .striped(true)
-            .resizable(true)
-            .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-            .column(egui_extras::Column::initial(fs * 16.0).at_least(80.0).clip(true))
-            .column(egui_extras::Column::initial(fs * 16.0).at_least(80.0).clip(true))
-            .column(egui_extras::Column::initial(fs * 10.0).at_least(70.0).clip(true))
-            .column(egui_extras::Column::initial(fs * 8.0).at_least(60.0).clip(true))
-            .column(egui_extras::Column::remainder().at_least(60.0).clip(true))
-            .header(fs * 1.6, |mut h| {
-                h.col(|ui| {
-                    ui.strong("Current name");
-                });
-                h.col(|ui| {
-                    ui.strong("New name");
-                });
-                h.col(|ui| {
-                    ui.strong("Date");
-                });
-                h.col(|ui| {
-                    ui.strong("Source");
-                });
-                h.col(|ui| {
-                    ui.strong("Status");
-                });
-            })
-            .body(|mut body| {
-                for it in items {
-                    let h = fs * 1.7;
-                    body.row(h, |mut row| {
-                        row.col(|ui| {
-                            let name = it.original_name();
-                            let tip = it.source.display().to_string();
-                            ui.add(egui::Label::new(name).truncate()).on_hover_text(tip);
-                        });
-                        row.col(|ui| {
-                            let name = it.final_name();
-                            let color = if it.status == Status::Move { accent(ui) } else { ui.visuals().text_color() };
-                            ui.add(egui::Label::new(RichText::new(name).color(color)).truncate());
-                        });
-                        row.col(|ui| {
-                            if let Some(d) = it.date {
-                                let t = d.datetime.unwrap_or_else(|| d.date.and_hms_opt(0, 0, 0).unwrap());
-                                ui.label(t.format("%Y-%m-%d %H:%M:%S").to_string());
-                            } else {
-                                ui.label(RichText::new("—").weak());
-                            }
-                        });
-                        row.col(|ui| {
-                            if let Some(d) = it.date {
-                                let fb = if d.via_fallback { " (fallback)" } else { "" };
-                                ui.label(format!("{}{fb}", d.source.label()));
-                            } else {
-                                ui.label(RichText::new("—").weak());
-                            }
-                        });
-                        row.col(|ui| {
-                            let mut label = it.status.label().to_string();
-                            if it.renamed_for_collision {
-                                label.push_str("  (name clash)");
-                            }
-                            let color = match it.status {
-                                Status::Move => accent(ui),
-                                Status::Error(_) => red(),
-                                Status::NoDate => amber(),
-                                _ => ui.visuals().weak_text_color(),
-                            };
-                            let mut lab = ui.label(RichText::new(label).color(color));
-                            if !it.warnings.is_empty() {
-                                lab = lab.on_hover_text(it.warnings.join("\n"));
-                            }
-                            let _ = lab;
-                        });
+        let show_actions = counts.duplicates > 0;
+        let mut action_change: Option<(usize, DuplicateAction)> = None;
+        {
+            let items = &plan.items;
+            let mut table = egui_extras::TableBuilder::new(ui)
+                .striped(true)
+                .resizable(true)
+                .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+                .column(egui_extras::Column::initial(fs * 14.0).at_least(80.0).clip(true))
+                .column(egui_extras::Column::initial(fs * 14.0).at_least(80.0).clip(true))
+                .column(egui_extras::Column::initial(fs * 10.0).at_least(70.0).clip(true))
+                .column(egui_extras::Column::initial(fs * 7.0).at_least(60.0).clip(true));
+            if show_actions {
+                table = table.column(egui_extras::Column::initial(fs * 12.0).at_least(140.0).clip(true));
+            }
+            table = table.column(egui_extras::Column::remainder().at_least(60.0).clip(true));
+            table
+                .header(fs * 1.6, |mut h| {
+                    h.col(|ui| {
+                        ui.strong("Current name");
                     });
-                }
-            });
+                    h.col(|ui| {
+                        ui.strong("New name");
+                    });
+                    h.col(|ui| {
+                        ui.strong("Date");
+                    });
+                    h.col(|ui| {
+                        ui.strong("Source");
+                    });
+                    if show_actions {
+                        h.col(|ui| {
+                            ui.strong("Action");
+                        });
+                    }
+                    h.col(|ui| {
+                        ui.strong("Status");
+                    });
+                })
+                .body(|mut body| {
+                    for (idx, it) in items.iter().enumerate() {
+                        let h = fs * 1.7;
+                        body.row(h, |mut row| {
+                            row.col(|ui| {
+                                let name = it.original_name();
+                                let tip = it.source.display().to_string();
+                                ui.add(egui::Label::new(name).truncate()).on_hover_text(tip);
+                            });
+                            row.col(|ui| {
+                                let name = it.final_name();
+                                let color = if it.status == Status::Move { accent(ui) } else { ui.visuals().text_color() };
+                                ui.add(egui::Label::new(RichText::new(name).color(color)).truncate());
+                            });
+                            row.col(|ui| {
+                                if let Some(d) = it.date {
+                                    let t = d.datetime.unwrap_or_else(|| d.date.and_hms_opt(0, 0, 0).unwrap());
+                                    ui.label(t.format("%Y-%m-%d %H:%M:%S").to_string());
+                                } else {
+                                    ui.label(RichText::new("—").weak());
+                                }
+                            });
+                            row.col(|ui| {
+                                if let Some(d) = it.date {
+                                    let fb = if d.via_fallback { " (fallback)" } else { "" };
+                                    ui.label(format!("{}{fb}", d.source.label()));
+                                } else {
+                                    ui.label(RichText::new("—").weak());
+                                }
+                            });
+                            if show_actions {
+                                row.col(|ui| {
+                                    if it.duplicate.is_some() {
+                                        let mut act = it.duplicate.as_ref().unwrap().action;
+                                        let labels = [DuplicateAction::Leave, DuplicateAction::MoveToDuplicates];
+                                        egui::ComboBox::from_id_salt(("q-dup-act", idx))
+                                            .selected_text(act.label())
+                                            .width(self.s.font_size * 10.0)
+                                            .show_ui(ui, |ui| {
+                                                for a in labels {
+                                                    ui.selectable_value(&mut act, a, a.label());
+                                                }
+                                            });
+                                        if act != it.duplicate.as_ref().unwrap().action {
+                                            action_change = Some((idx, act));
+                                        }
+                                    }
+                                });
+                            }
+                            row.col(|ui| {
+                                let (label, color) = if let Some(d) = &it.duplicate {
+                                    (format!("Duplicate of {}", d.keeper_label), amber())
+                                } else {
+                                    let mut label = it.status.label().to_string();
+                                    if it.renamed_for_collision {
+                                        label.push_str("  (name clash)");
+                                    }
+                                    let color = match it.status {
+                                        Status::Move => accent(ui),
+                                        Status::Error(_) => red(),
+                                        Status::NoDate => amber(),
+                                        _ => ui.visuals().weak_text_color(),
+                                    };
+                                    (label, color)
+                                };
+                                let mut lab = ui.label(RichText::new(label).color(color));
+                                if let Some(d) = &it.duplicate {
+                                    lab = lab.on_hover_text(format!("Exact duplicate of {}", d.keeper.display()));
+                                } else if !it.warnings.is_empty() {
+                                    lab = lab.on_hover_text(it.warnings.join("\n"));
+                                }
+                                let _ = lab;
+                            });
+                        });
+                    }
+                });
+        }
+        if let (Some(plan), Some((i, act))) = (self.quick.plan.as_mut(), action_change) {
+            organimizer::duplicates::set_action(plan, i, act);
+        }
     }
 
     pub(super) fn quick_dialogs(&mut self, ctx: &egui::Context) {
@@ -849,18 +959,33 @@ impl App {
             let mut cancel = false;
             let (title, body, ok) = match &c {
                 QuickConfirm::Apply => {
-                    let n = self
-                        .quick
-                        .plan
-                        .as_ref()
-                        .map(|p| p.items.iter().filter(|i| i.status == Status::Move).count())
+                    let plan = self.quick.plan.as_ref();
+                    let n = plan.map(|p| p.items.iter().filter(|i| i.status == Status::Move && i.include).count()).unwrap_or(0);
+                    let n_dup_move = plan
+                        .map(|p| {
+                            p.items
+                                .iter()
+                                .filter(|i| {
+                                    i.status == Status::Move
+                                        && i.duplicate.as_ref().map(|d| d.action == DuplicateAction::MoveToDuplicates).unwrap_or(false)
+                                })
+                                .count()
+                        })
                         .unwrap_or(0);
+                    let n_dup = plan.map(|p| p.counts().duplicates).unwrap_or(0);
+                    let extra = if n_dup > 0 {
+                        format!(
+                            "\n\n{n_dup} exact duplicate(s) were found. Leave in place (the default) still renames those files in place and only flags them. {n_dup_move} will be moved to a _Duplicates folder. Nothing is deleted."
+                        )
+                    } else {
+                        String::new()
+                    };
                     (
                         "Rename files in place?".to_string(),
                         format!(
-                            "{n} file{} will be renamed in the folder they are in now.\n\n\
+                            "{n} file{} will be renamed or moved.\n\n\
                              Existing files are never overwritten. An undo log is written first, \
-                             so “Undo last run” can put the original names back.",
+                             so “Undo last run” can put everything back.{extra}",
                             if n == 1 { "" } else { "s" }
                         ),
                         "Apply",

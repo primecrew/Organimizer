@@ -4,6 +4,29 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.1.9 – Duplicate checks on Quick rename, and Tools › Find duplicates (branch `v3-organimizer`, pre-release)
+- **Quick rename:** optional **Check for duplicates**, immediately to the
+  right of **Include subfolders** (off by default; own ini key
+  `quick_rename_check_for_duplicates` in `[QuickRename]`). Uses the same
+  exact-match (size, prefix hash, SHA-256) and keeper rule as Organize,
+  comparing files in the Quick rename selection against each other only
+  (photos and videos). Extras are marked “Duplicate of &lt;keeper&gt;”.
+  **Leave in place** (default) still applies the planned in-place rename
+  and only flags the extra; **Move to `_Duplicates`** puts it under a
+  `_Duplicates` folder inside the source folder, keeping relative
+  subfolders, with ` (n)` on a name clash. Nothing is deleted; Undo
+  restores names and moves.
+- **Tools › Find duplicates…:** a standalone window. Pick a folder
+  (**Include subfolders** on by default), click **Scan**, and preview
+  each group (keeper plus extras). Same matching and keeper rule; image
+  and video files only; progress and cancel. **Leave in place** is
+  report only; **Move to `_Duplicates`** uses a `_Duplicates` folder
+  inside the scanned folder. Nothing is deleted or overwritten; Undo
+  restores moves. The last folder and Include subfolders setting are
+  saved in `[FindDuplicates]`.
+- Help covers both: the Quick rename chapter, a new Find duplicates
+  chapter, and this README.
+
 ## 3.1.8 – Official release of 3.1.0–3.1.7 (branch `v3-organimizer`, also on `master`)
 - First Latest GitHub release since 3.0.9. Behaviour matches 3.1.7; help
   and end-user docs now cover everything added after 3.0.9:

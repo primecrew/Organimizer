@@ -10,7 +10,7 @@
 //!
 //! Menu bar: File (New Project, Open Folder, Undo Last Run, Exit),
 //! Presets (Load, Save current, Manage Presets), Favorites, Tools (Options,
-//! Folder Blacklist, open the settings / undo-log folder), Help.
+//! Folder Blacklist, Find duplicates, open the settings / undo-log folder), Help.
 //!
 //! 3.0: top-level tabs, Organize (the 2.x pipeline) and Movies & TV
 //! (see `gui_v3.rs`); 3.1.0 adds Game Screenshots (`gui_games.rs`); 3.1.3 adds Quick rename (`gui_quick.rs`).
@@ -24,6 +24,8 @@ mod games;
 mod lookup_ui;
 #[path = "gui_quick.rs"]
 mod quick;
+#[path = "gui_find_dups.rs"]
+mod find_dups;
 use v3::Mode;
 
 use std::collections::BTreeMap;
@@ -339,6 +341,7 @@ pub struct App {
     plex: v3::PlexState,
     games: games::GameState,
     quick: quick::QuickState,
+    find_dups: find_dups::FindDupState,
     lookup: lookup_ui::LookupState,
     blacklist_editor: Option<v3::BlacklistDraft>,
     favorites_editor: Option<v3::FavoritesDraft>,
@@ -437,6 +440,7 @@ impl App {
             plex: v3::PlexState::default(),
             games: games::GameState::default(),
             quick: quick::QuickState::default(),
+            find_dups: find_dups::FindDupState::default(),
             lookup: lookup_ui::LookupState::default(),
             blacklist_editor: None,
             favorites_editor: None,
@@ -1654,6 +1658,7 @@ impl eframe::App for App {
         self.plex_poll();
         self.games_poll(&ctx);
         self.quick_poll(&ctx);
+        self.find_dups_poll(&ctx);
         self.lookup_poll(&ctx);
         self.poll_update(&ctx);
         if self.mode == Mode::Organize {
@@ -1719,6 +1724,7 @@ impl eframe::App for App {
         self.plex_dialogs(&ctx);
         self.games_dialogs(&ctx);
         self.quick_dialogs(&ctx);
+        self.find_dups_window(&ctx);
         self.lookup_windows(&ctx);
         self.blacklist_window(&ctx);
         self.favorites_window(&ctx);
@@ -1932,6 +1938,16 @@ impl App {
                         ui.close();
                         self.games_open_catalog();
                     }
+                    if ui
+                        .button("Find duplicates…")
+                        .on_hover_text(
+                            "Scan a folder for exact duplicate photos and videos. Nothing is deleted; extras can stay or move to a _Duplicates folder.",
+                        )
+                        .clicked()
+                    {
+                        ui.close();
+                        self.open_find_duplicates();
+                    }
                     ui.separator();
                     let settings_dir = self.ini_path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf));
                     if ui
@@ -1991,6 +2007,14 @@ impl App {
                     {
                         ui.close();
                         self.open_guide_page("quick-rename");
+                    }
+                    if ui
+                        .button("Find duplicates…")
+                        .on_hover_text("Opens the user guide at the Find duplicates chapter")
+                        .clicked()
+                    {
+                        ui.close();
+                        self.open_guide_page("find-duplicates");
                     }
                     if ui
                         .button("Check for updates…")

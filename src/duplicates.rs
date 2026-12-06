@@ -1,10 +1,11 @@
-//! Optional exact-duplicate check on the Organize tab (3.1.6).
+//! Optional exact-duplicate check (Organize 3.1.6, Quick rename and
+//! Tools › Find duplicates in 3.1.9).
 //!
-//! Off until the user ticks **Check for duplicates**. Files are grouped by
-//! size, then a short prefix hash, then a full SHA-256 of the contents
-//! (streamed). Extras are never deleted; the default action is leave in
-//! place. **Move to _Duplicates** puts a copy's original file under
-//! `_Duplicates` inside that file's destination root.
+//! Off until the user ticks **Check for duplicates** or opens Find
+//! duplicates. Files are grouped by size, then a short prefix hash, then a
+//! full SHA-256 of the contents (streamed). Extras are never deleted; the
+//! default action is leave in place. **Move to _Duplicates** puts a copy
+//! under `_Duplicates` inside the destination / source root.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
@@ -153,15 +154,46 @@ pub struct KeeperCand<'a> {
     pub size: u64,
 }
 
-/// Mark extras on `plan`. `exts` is the Organize type list (image/video only).
-/// Existing files already in destination folders are considered too.
-/// Cancelable; progress is `(done, total)` over files that need hashing.
+/// How [`annotate_plan_with`] treats extras and destination folders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnnotateOpts {
+    /// Also compare against files already in the destination Month YYYY
+    /// folders the plan would land in (Organize). Off for Quick rename
+    /// and Tools › Find duplicates (compare the selection / scan only).
+    pub scan_dest_folders: bool,
+    /// Leave in place keeps the planned rename or move (Quick rename:
+    /// extras are still renamed in place, only flagged). When false
+    /// (Organize / Find duplicates), Leave means do not move or rename.
+    pub leave_keeps_planned: bool,
+}
+
+impl Default for AnnotateOpts {
+    fn default() -> Self {
+        AnnotateOpts { scan_dest_folders: true, leave_keeps_planned: false }
+    }
+}
+
+/// Mark extras on `plan` with the Organize defaults (scan destination
+/// folders; Leave means do not move). `exts` is the type list (image/video
+/// only). Cancelable; progress is `(done, total)` over files that need hashing.
 pub fn annotate_plan(
     plan: &mut Plan,
     exts: &[String],
     date: &DateConfig,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(usize, usize),
+) -> DuplicateSummary {
+    annotate_plan_with(plan, exts, date, cancel, progress, AnnotateOpts::default())
+}
+
+/// Like [`annotate_plan`], with explicit leave / destination-scan behaviour.
+pub fn annotate_plan_with(
+    plan: &mut Plan,
+    exts: &[String],
+    date: &DateConfig,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(usize, usize),
+    opts: AnnotateOpts,
 ) -> DuplicateSummary {
     let media: Vec<String> = if exts.iter().any(|e| e == "*") {
         scan::MEDIA_EXTENSIONS.iter().map(|s| (*s).to_string()).collect()
@@ -174,7 +206,7 @@ pub fn annotate_plan(
     }
     let source_keys: HashSet<String> = plan.items.iter().map(|i| key(&i.source)).collect();
 
-    let dest_dirs = dest_dirs_of(plan);
+    let dest_dirs = if opts.scan_dest_folders { dest_dirs_of(plan) } else { Vec::new() };
     let dest_keys: HashSet<String> = dest_dirs.iter().map(|p| key(p)).collect();
 
     struct Node {
@@ -341,15 +373,22 @@ pub fn annotate_plan(
                 keeper_label: keeper_label.clone(),
                 size,
                 action: DuplicateAction::Leave,
+                leave_status: if opts.leave_keeps_planned { item.status.clone() } else { Status::Duplicate },
+                leave_dest_dir: item.dest_dir.clone(),
+                leave_dest_path: item.dest_path.clone(),
+                leave_new_name: item.new_name.clone(),
+                leave_renamed_for_collision: item.renamed_for_collision,
             });
             item.include = true;
-            if item.status == Status::Move {
-                // Do not create a " (1)" copy of the keeper.
-                item.status = Status::Duplicate;
-            } else if matches!(item.status, Status::AlreadySorted | Status::Unchanged) {
-                item.status = Status::Duplicate;
+            if !opts.leave_keeps_planned {
+                if item.status == Status::Move {
+                    // Do not create a " (1)" copy of the keeper.
+                    item.status = Status::Duplicate;
+                } else if matches!(item.status, Status::AlreadySorted | Status::Unchanged) {
+                    item.status = Status::Duplicate;
+                }
+                reserved.remove(&key(&item.dest_path));
             }
-            reserved.remove(&key(&item.dest_path));
             extras_here += 1;
             summary.extras += 1;
             summary.bytes += size;
@@ -412,7 +451,15 @@ pub fn apply_action(item: &mut PlanItem, action: DuplicateAction, reserved: &mut
     match action {
         DuplicateAction::Leave => {
             reserved.remove(&key(&item.dest_path));
-            item.status = Status::Duplicate;
+            let mark = item.duplicate.as_ref().unwrap();
+            item.dest_dir = mark.leave_dest_dir.clone();
+            item.dest_path = mark.leave_dest_path.clone();
+            item.new_name = mark.leave_new_name.clone();
+            item.renamed_for_collision = mark.leave_renamed_for_collision;
+            item.status = mark.leave_status.clone();
+            if item.status == Status::Move && item.include {
+                reserved.insert(key(&item.dest_path));
+            }
         }
         DuplicateAction::MoveToDuplicates => {
             if !item.include {
@@ -436,6 +483,29 @@ pub fn apply_action(item: &mut PlanItem, action: DuplicateAction, reserved: &mut
 /// Refresh dest reservations after a checkbox / action change on one row.
 pub fn reserved_dests(plan: &Plan) -> HashSet<String> {
     plan.items.iter().filter(|i| i.status == Status::Move && i.include).map(|i| key(&i.dest_path)).collect()
+}
+
+/// Build a report-only plan of image/video files for Tools › Find duplicates.
+/// Items start as Unchanged (Leave = report only). `base_dir` is the scan root
+/// so Move to `_Duplicates` lands under `{root}/_Duplicates/…`.
+pub fn plan_for_scan(root: &Path, files: &[PathBuf], date: &DateConfig) -> Plan {
+    let mut items = Vec::new();
+    for f in files {
+        if !f.is_file() {
+            continue;
+        }
+        let mut item = PlanItem::new(f.clone());
+        item.base_dir = root.to_path_buf();
+        item.dest_dir = item.current_dir.clone();
+        item.dest_path = item.source.clone();
+        item.new_name = item.original_name();
+        item.status = Status::Unchanged;
+        if let Ok(meta) = std::fs::metadata(f) {
+            item.date = resolve_date(f, Some(&meta), date);
+        }
+        items.push(item);
+    }
+    Plan { root: root.to_path_buf(), items }
 }
 
 /// Change one extra's Leave / Move to _Duplicates action.
@@ -672,5 +742,141 @@ mod tests {
         let sum = annotate_plan(&mut plan, &ext_jpg(), &mod_date(), &cancel, &mut |_, _| {});
         assert_eq!(sum, DuplicateSummary::default());
         assert!(plan.items.iter().all(|i| i.duplicate.is_none()));
+    }
+
+    fn quick_opts() -> AnnotateOpts {
+        AnnotateOpts { scan_dest_folders: false, leave_keeps_planned: true }
+    }
+
+    fn find_opts() -> AnnotateOpts {
+        AnnotateOpts { scan_dest_folders: false, leave_keeps_planned: false }
+    }
+
+    #[test]
+    fn quick_rename_leave_still_renames_the_extra() {
+        let d = tempfile::tempdir().unwrap();
+        let a = d.path().join("keep.jpg");
+        let b = d.path().join("copy.jpg");
+        write_dated(&a, b"QQ-BYTES", JUL_2023);
+        write_dated(&b, b"QQ-BYTES", MAR_2024);
+        let mut settings = crate::quick_rename::QuickSettings::default();
+        settings.prefix = "Trip_".into();
+        let date = settings.date_config(crate::filename_date::DateOrder::Us);
+        let cancel = AtomicBool::new(false);
+        let mut plan = crate::quick_rename::build_plan(
+            d.path(),
+            &[a.clone(), b.clone()],
+            &[],
+            &settings,
+            &date,
+            &cancel,
+            &mut |_, _| {},
+        );
+        for it in &mut plan.items {
+            it.base_dir = d.path().to_path_buf();
+        }
+        let sum = annotate_plan_with(&mut plan, &ext_jpg(), &date, &cancel, &mut |_, _| {}, quick_opts());
+        assert_eq!(sum.extras, 1);
+        let extra = plan.items.iter().find(|i| i.duplicate.is_some()).unwrap();
+        assert_eq!(extra.source, b);
+        assert!(matches!(extra.status, Status::Move), "Leave in place still renames on Quick rename");
+        assert_ne!(extra.dest_path, extra.source, "planned new name is kept");
+        assert_eq!(extra.duplicate.as_ref().unwrap().action, DuplicateAction::Leave);
+        let keeper = plan.items.iter().find(|i| i.source == a).unwrap();
+        assert!(keeper.duplicate.is_none());
+        assert!(matches!(keeper.status, Status::Move));
+        let rep = ops::execute_with(&plan, &cancel, &mut |_, _, _| {}, true);
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        assert!(!b.exists(), "extra was renamed in place");
+        assert!(extra.dest_path.is_file());
+        assert!(keeper.dest_path.is_file() || a.is_file());
+        let log = rep.undo_log.expect("undo log");
+        let u = ops::undo(&log, &mut |_, _| {});
+        assert!(u.errors.is_empty(), "{:?}", u.errors);
+        assert!(a.is_file() && b.is_file(), "undo restores both original names");
+    }
+
+    #[test]
+    fn quick_rename_move_to_duplicates_under_source_root_and_undo() {
+        let d = tempfile::tempdir().unwrap();
+        let sub = d.path().join("DCIM");
+        fs::create_dir(&sub).unwrap();
+        let a = sub.join("keep.jpg");
+        let b = sub.join("copy.jpg");
+        write_dated(&a, b"RR-BYTES", JUL_2023);
+        write_dated(&b, b"RR-BYTES", MAR_2024);
+        let settings = crate::quick_rename::QuickSettings::default();
+        let date = settings.date_config(crate::filename_date::DateOrder::Us);
+        let cancel = AtomicBool::new(false);
+        let mut plan = crate::quick_rename::build_plan(
+            d.path(),
+            &[a.clone(), b.clone()],
+            &[],
+            &settings,
+            &date,
+            &cancel,
+            &mut |_, _| {},
+        );
+        for it in &mut plan.items {
+            it.base_dir = d.path().to_path_buf();
+        }
+        annotate_plan_with(&mut plan, &ext_jpg(), &date, &cancel, &mut |_, _| {}, quick_opts());
+        let idx = plan.items.iter().position(|i| i.duplicate.is_some()).unwrap();
+        assert_eq!(plan.items[idx].source, b);
+        set_action(&mut plan, idx, DuplicateAction::MoveToDuplicates);
+        let extra = &plan.items[idx];
+        assert!(matches!(extra.status, Status::Move));
+        assert_eq!(extra.dest_dir, d.path().join("_Duplicates").join("DCIM"));
+        assert_eq!(extra.dest_path, d.path().join("_Duplicates").join("DCIM").join("copy.jpg"));
+        let rep = ops::execute_with(&plan, &cancel, &mut |_, _, _| {}, true);
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        assert!(!b.exists());
+        assert!(d.path().join("_Duplicates").join("DCIM").join("copy.jpg").is_file());
+        assert!(a.is_file() || plan.items.iter().find(|i| i.source == a).unwrap().dest_path.is_file());
+        let log = rep.undo_log.expect("undo log");
+        let u = ops::undo(&log, &mut |_, _| {});
+        assert!(u.errors.is_empty(), "{:?}", u.errors);
+        assert!(b.is_file(), "undo restores the extra");
+        assert!(!d.path().join("_Duplicates").join("DCIM").join("copy.jpg").exists());
+    }
+
+    #[test]
+    fn find_duplicates_scan_leave_is_report_only_move_and_undo() {
+        let d = tempfile::tempdir().unwrap();
+        let sub = d.path().join("pics");
+        fs::create_dir(&sub).unwrap();
+        let a = sub.join("keep.jpg");
+        let b = sub.join("copy.jpg");
+        let other = d.path().join("notes.txt");
+        write_dated(&a, b"SS-BYTES", JUL_2023);
+        write_dated(&b, b"SS-BYTES", MAR_2024);
+        fs::write(&other, b"SS-BYTES").unwrap(); // same bytes, not image/video
+        let date = mod_date();
+        let mut plan = plan_for_scan(d.path(), &[a.clone(), b.clone(), other.clone()], &date);
+        // notes.txt is not a jpg; annotate still only hashes media if we pass jpg exts
+        let cancel = AtomicBool::new(false);
+        let sum = annotate_plan_with(&mut plan, &ext_jpg(), &date, &cancel, &mut |_, _| {}, find_opts());
+        assert_eq!(sum.extras, 1, "the text file is not compared");
+        let extra = plan.items.iter().find(|i| i.duplicate.is_some()).unwrap();
+        assert_eq!(extra.source, b);
+        assert!(matches!(extra.status, Status::Duplicate));
+        assert_eq!(extra.duplicate.as_ref().unwrap().action, DuplicateAction::Leave);
+        let cancel = AtomicBool::new(false);
+        let rep = ops::execute_with(&plan, &cancel, &mut |_, _, _| {}, true);
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        assert!(b.is_file(), "Leave is report only");
+        assert_eq!(rep.moved, 0);
+        // now move
+        let idx = plan.items.iter().position(|i| i.duplicate.is_some()).unwrap();
+        set_action(&mut plan, idx, DuplicateAction::MoveToDuplicates);
+        assert_eq!(plan.items[idx].dest_path, d.path().join("_Duplicates").join("pics").join("copy.jpg"));
+        let rep = ops::execute_with(&plan, &cancel, &mut |_, _, _| {}, true);
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        assert!(!b.exists());
+        assert!(d.path().join("_Duplicates").join("pics").join("copy.jpg").is_file());
+        assert!(a.is_file(), "keeper stays");
+        let u = ops::undo(&rep.undo_log.unwrap(), &mut |_, _| {});
+        assert!(u.errors.is_empty(), "{:?}", u.errors);
+        assert!(b.is_file());
     }
 }

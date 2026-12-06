@@ -99,6 +99,21 @@ Prefix empty, template `{name}_{type}_{YYYY}-{MM}-{DD}`:
 
 If a planned name already exists in the folder (or two files in the same run would collide), a ` (1)`, ` (2)`, … suffix is added. Existing files are never overwritten.
 
+## Check for duplicates (optional)
+
+**Check for duplicates** sits immediately to the right of **Include subfolders** on the Quick rename tab (off by default, saved in Organimizer.ini as `quick_rename_check_for_duplicates` under `[QuickRename]`). It is a separate setting from the Organize tab’s checkbox.
+
+When it is on, the preview also looks for **exact** duplicate photos and videos (the same bytes) among the files being renamed — not against a separate destination tree. Only image and video types are compared; documents, audio and folders in the same run are left alone. Files are grouped by size, then a short prefix hash, then a full SHA-256. The keeper is the earliest resolved date, then the shortest path, then alphabetical order. This runs on the preview worker, with progress, and you can stop it.
+
+Extras are marked **Duplicate of &lt;keeper&gt;**. The Action column has:
+
+- **Leave in place** (the default) — the extra is **still renamed** in place with the planned new name, and only flagged as a duplicate.
+- **Move to `_Duplicates`** — move the file to a `_Duplicates` folder inside the folder you chose to rename, keeping any subfolders relative to that folder, with ` (n)` if the name is taken.
+
+Nothing is deleted or overwritten. The preview summary mentions how many duplicates were found. Undo restores both the original names and any `_Duplicates` moves.
+
+For a standalone scan that does not rename anything, use [Find duplicates](find-duplicates.md) under **Tools**.
+
 ## Related
 
 - [Organize](organize.md) — rules and date folders, for when you need more than a prefix and a template
