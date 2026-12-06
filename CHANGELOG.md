@@ -4,6 +4,22 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.1.6 – Optional duplicate check on Organize (branch `v3-organimizer`)
+- **Check for duplicates** on the Organize tab only (off by default, saved
+  in Organimizer.ini). Finds exact duplicate photos and videos (same
+  bytes) among the files being sorted and already in the destination
+  Month YYYY folders they would land in, so re-running the same card
+  does not create a ` (1)` copy.
+- Files are grouped by size, then a short prefix hash, then a streamed
+  SHA-256, on the existing preview worker, with progress and cancel.
+  The keeper is the earliest resolved date, then the shortest path,
+  then alphabetical; a file already at the destination always wins.
+- Extras are marked “Duplicate of &lt;keeper&gt;”. Action: Leave in place
+  (default) or Move to `_Duplicates` (inside the destination root,
+  source-relative subfolders kept, ` (n)` on a name clash). Per-row
+  untick works. Nothing is deleted; Undo restores moves. The preview
+  shows how many duplicates were found and the space they take.
+
 ## 3.1.4 – Subtitle pickup on Movies & TV (branch `v3-organimizer`, not released yet)
 - **Move subtitles next to videos** (on by default) on the Movies & TV tab.
   `Subs` / `Subtitles` is not a Plex or Jellyfin standard; those apps want

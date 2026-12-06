@@ -193,6 +193,9 @@ pub struct Settings {
     pub folder_template: String,
     /// Move files into Month YYYY folders (false = rename in place only).
     pub sort_into_folders: bool,
+    /// 3.1.6: on the Organize tab, find exact duplicate image/video files
+    /// (off by default). Not used on other tabs.
+    pub check_for_duplicates: bool,
     /// Ordered rename rules (may be empty).
     pub rules: Vec<RuleSpec>,
     pub presets: Vec<Preset>,
@@ -246,6 +249,7 @@ impl Default for Settings {
             date: DateConfig::default(),
             folder_template: DEFAULT_TEMPLATE.to_string(),
             sort_into_folders: true,
+            check_for_duplicates: false,
             rules: Vec::new(),
             presets: Vec::new(),
             theme: Theme::Dark,
@@ -722,6 +726,9 @@ impl Settings {
             s.layout = WindowLayout::default();
             s.mode = "organize".into();
         }
+        if let Some(v) = get("output", "check_for_duplicates").and_then(parse_bool) {
+            s.check_for_duplicates = v;
+        }
         if let Some(v) = get("updates", "check_for_updates").and_then(parse_bool) {
             s.check_for_updates = v;
         }
@@ -1020,6 +1027,11 @@ folder_template = {template}
 ; rename files in place with the rules below (no folders are created).
 ; Allowed: true / false. Default: true
 sort_into_month_folders = {sort}
+; On the Organize tab, look for exact duplicate photos and videos (same
+; bytes). Off by default: nothing is hashed until you tick Check for
+; duplicates. Extras are left in place unless you choose Move to
+; _Duplicates; nothing is deleted. Allowed: true / false. Default: false
+check_for_duplicates = {check_for_duplicates}
 
 ; ---------------------------------------------------------------------------
 ; [Rules] - rename rules, applied in order to the name WITHOUT extension,
@@ -1332,6 +1344,7 @@ fallback = {quick_fallback}
             fallback = self.date.fallback.key(),
             template = one(&self.folder_template),
             sort = self.sort_into_folders,
+            check_for_duplicates = self.check_for_duplicates,
             rules = rules_ini(&self.rules),
             presets = self.presets.iter().map(preset_ini).collect::<String>(),
             theme = theme,
@@ -1797,7 +1810,11 @@ mod tests {
     #[test]
     fn defaults_roundtrip_and_every_key_commented() {
         let text = Settings::default().to_ini();
+        assert!(!Settings::default().check_for_duplicates, "duplicate check is off by default");
+        assert!(text.contains("check_for_duplicates = false"));
         assert_eq!(Settings::from_ini(&text), Settings::default());
+        assert!(!Settings::from_ini("[General]\nlast_folder = D:\\Pictures\n").check_for_duplicates);
+        assert!(Settings::from_ini("[Output]\ncheck_for_duplicates = true\n").check_for_duplicates);
 
         let lines: Vec<&str> = text.lines().collect();
         for (i, l) in lines.iter().enumerate() {

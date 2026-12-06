@@ -39,12 +39,24 @@ Leave **Sort into date folders** on to move each file into a folder such as `Mar
 
 Files already in a correctly named date folder are left there when the name would not change.
 
+## Check for duplicates (optional)
+
+**Check for duplicates** (off by default, saved in Organimizer.ini) is only on the Organize tab. When you tick it, the preview also looks for **exact** duplicate photos and videos (the same bytes), among the files being sorted and already in the date folders they would land in. That way, running the same memory card again does not create a ` (1)` copy of a file you already filed.
+
+Organimizer groups files by size, then a short prefix hash, then a full SHA-256 of the contents. This runs on the preview worker, with progress, and you can stop it. Protected files are ignored, the same way as the rest of Organize; only image and video types are compared.
+
+For each group, the **keeper** is the file with the earliest date (the same date Organimizer already resolved). If two dates match, the shorter path wins, then alphabetical order. If an identical file already exists in the destination folder, that existing file is the keeper.
+
+Extras are marked **Duplicate of &lt;keeper&gt;**. The Action column has a dropdown: **Leave in place** (the default — the file is not moved or renamed) or **Move to _Duplicates**. **Move to _Duplicates** puts the file in a `_Duplicates` folder inside that file’s destination root (next to the Month YYYY folder), keeping any subfolders relative to that root, with ` (n)` if the name is taken. You can untick a row so Apply skips it. Nothing is deleted. The preview shows how many duplicates were found and how much space they take. Undo puts a _Duplicates move back.
+
+![The Organize tab with Check for duplicates turned on. The preview chips show Files 2, Moved 1, Duplicates 1. A summary says one duplicate was found. The extra file is marked Leave in place with the note Duplicate of card.jpg; the keeper is set to move into July 2019.](images/organize-duplicates.png)
+
 ## 5. Check the preview
 
 The table shows the current name, the new name or folder, and why. It updates as you change rules or options.
 
 - A name that would collide gets ` (1)` in the preview, so you see the real result before you apply.
-- Rows you do not want can be unticked (if the table offers a tick) — otherwise change the rules until the preview looks right.
+- Duplicate rows (when **Check for duplicates** is on) can be unticked, or switched from Leave in place to Move to _Duplicates, before you apply.
 
 ## 6. Apply and Undo
 

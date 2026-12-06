@@ -271,7 +271,7 @@ pub fn execute_with(
     }
     report.undo_log = Some(log_path.clone());
 
-    let todo: Vec<_> = plan.items.iter().filter(|i| i.status == Status::Move).collect();
+    let todo: Vec<_> = plan.items.iter().filter(|i| i.status == Status::Move && i.include).collect();
     report.skipped = plan.items.len() - todo.len();
     let total = todo.len();
     let mut created: HashSet<PathBuf> = HashSet::new();

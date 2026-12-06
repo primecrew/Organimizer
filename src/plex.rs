@@ -2717,6 +2717,8 @@ pub fn build_plan_opts(
             warnings: vec![],
             is_dir: false,
             remove_if_empty: false,
+            include: true,
+            duplicate: None,
         };
         let naming = if episode_titles || r.analysis.episode_title.is_none() {
             None
@@ -2848,6 +2850,8 @@ fn folder_fix_item(f: &FolderFix) -> PlanItem {
         warnings,
         is_dir: true,
         remove_if_empty: f.remove_if_empty,
+        include: true,
+        duplicate: None,
     }
 }
 

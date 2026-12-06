@@ -149,10 +149,11 @@ enum StatusFilter {
     Unchanged,
     NoDate,
     Error,
+    Duplicates,
 }
 
 impl StatusFilter {
-    const ALL: [StatusFilter; 9] = [
+    const ALL: [StatusFilter; 10] = [
         StatusFilter::All,
         StatusFilter::Changes,
         StatusFilter::Renamed,
@@ -162,6 +163,7 @@ impl StatusFilter {
         StatusFilter::Unchanged,
         StatusFilter::NoDate,
         StatusFilter::Error,
+        StatusFilter::Duplicates,
     ];
     fn label(self) -> &'static str {
         match self {
@@ -174,19 +176,21 @@ impl StatusFilter {
             StatusFilter::Unchanged => "Unchanged / already sorted",
             StatusFilter::NoDate => "No date",
             StatusFilter::Error => "Errors",
+            StatusFilter::Duplicates => "Duplicates",
         }
     }
     fn matches(self, it: &plan::PlanItem) -> bool {
         match self {
             StatusFilter::All => true,
-            StatusFilter::Changes => it.status == Status::Move,
+            StatusFilter::Changes => it.status == Status::Move && it.include,
             StatusFilter::Renamed => it.is_renamed(),
-            StatusFilter::Move => it.status == Status::Move && !it.is_rename_only(),
+            StatusFilter::Move => it.status == Status::Move && it.include && !it.is_rename_only(),
             StatusFilter::Collision => it.status == Status::Move && it.renamed_for_collision,
             StatusFilter::Warnings => !it.warnings.is_empty(),
             StatusFilter::Unchanged => matches!(it.status, Status::AlreadySorted | Status::Unchanged),
             StatusFilter::NoDate => it.status == Status::NoDate,
             StatusFilter::Error => matches!(it.status, Status::Error(_)),
+            StatusFilter::Duplicates => it.duplicate.is_some(),
         }
     }
 }
@@ -478,11 +482,12 @@ impl App {
     /// Everything that influences the plan. If it changes, the preview is stale.
     fn signature(&self) -> String {
         format!(
-            "{}|{:?}|{}|{}|{:?}",
+            "{}|{:?}|{}|{}|{}|{:?}",
             self.scan_signature(),
             self.s.date,
             self.s.folder_template,
             self.s.sort_into_folders,
+            self.s.check_for_duplicates,
             self.s.rules
         )
     }
@@ -719,6 +724,8 @@ impl App {
         };
         let recursive = self.s.include_subfolders;
         let opts = self.plan_options();
+        let check_dups = self.s.check_for_duplicates;
+        let date_cfg = self.s.date.clone();
         let scan_sig = self.scan_signature();
         let cached = self.scan_cache.clone().filter(|c| c.sig == scan_sig);
         self.plan_sig = self.signature();
@@ -751,7 +758,7 @@ impl App {
                 }
             };
             let mut t = Ticker::new();
-            let plan = plan::build_plan(&root, &sc.files, &opts, &stages, &cancel, &mut |i, n| {
+            let mut plan = plan::build_plan(&root, &sc.files, &opts, &stages, &cancel, &mut |i, n| {
                 if t.due() {
                     let _ = tx.send(Msg::Progress {
                         text: format!("Reading dates and applying rules… {i} / {n}"),
@@ -760,6 +767,18 @@ impl App {
                     ctx.request_repaint();
                 }
             });
+            if check_dups && !cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                let mut t = Ticker::new();
+                let _ = organimizer::duplicates::annotate_plan(&mut plan, &exts, &date_cfg, &cancel, &mut |i, n| {
+                    if t.due() {
+                        let _ = tx.send(Msg::Progress {
+                            text: format!("Checking for duplicates… {i} / {n}"),
+                            frac: if n == 0 { 1.0 } else { i as f32 / n as f32 },
+                        });
+                        ctx.request_repaint();
+                    }
+                });
+            }
             let _ = tx.send(Msg::Planned { plan, scan: sc, cancelled: cancel.load(Ordering::Relaxed) });
         }));
     }
@@ -1053,6 +1072,7 @@ fn status_color(s: &Status, renamed: bool) -> Color32 {
         Status::NoDate => amber(),
         Status::Error(_) => red(),
         Status::Unchanged => grey(),
+        Status::Duplicate => amber(),
     }
 }
 
@@ -1100,6 +1120,9 @@ fn icon_image() -> egui::ColorImage {
 }
 
 fn status_text(it: &plan::PlanItem) -> String {
+    if let Some(d) = &it.duplicate {
+        return format!("Duplicate of {}", d.keeper_label);
+    }
     match &it.status {
         Status::Move => {
             let renamed = it.is_renamed();
@@ -2785,6 +2808,16 @@ impl App {
                         "On: move each file into a date folder (e.g. “March 2024”) next to it. \
                          Off: only rename files where they are; no folders are created.",
                     );
+                ui.separator();
+                if ui
+                    .checkbox(&mut self.s.check_for_duplicates, "Check for duplicates")
+                    .on_hover_text(
+                        "Off by default. When on, Organimizer looks for exact duplicate photos and videos (same bytes) among the files being sorted and in the date folders they would land in. Extras are left in place unless you choose Move to _Duplicates. Nothing is deleted. A hash is computed in the preview; you can stop it.",
+                    )
+                    .changed()
+                {
+                    self.save_settings();
+                }
                 ui.add_enabled_ui(self.s.sort_into_folders, |ui| {
                     ui.separator();
                     ui.label("Date source").on_hover_text(
@@ -3070,6 +3103,7 @@ impl App {
                     ("Unchanged / sorted", c.already_sorted + c.unchanged, grey()),
                     ("No date", c.no_date, amber()),
                     ("Errors", c.errors, red()),
+                    ("Duplicates", c.duplicates, amber()),
                     ("New folders", c.new_folders, accent(ui)),
                 ] {
                     if value > 0 {
@@ -3079,6 +3113,16 @@ impl App {
             });
             if self.s.sort_into_folders {
                 ui.label(RichText::new(format!("Date sources — {}", self.source_summary)).weak().small());
+            }
+            if c.duplicates > 0 {
+                ui.label(
+                    RichText::new(format!(
+                        "{} — leave extras in place (default) or move them to a _Duplicates folder. Nothing is deleted.",
+                        organimizer::duplicates::DuplicateSummary { groups: 0, extras: c.duplicates, bytes: c.duplicate_bytes }.label()
+                    ))
+                    .color(amber())
+                    .small(),
+                );
             }
         }
 
@@ -3155,6 +3199,8 @@ impl App {
         let w = |i: usize, d: f32| saved.get(i).copied().filter(|_| saved.len() == 6).unwrap_or(d);
         // left edges of the 8 header cells -> widths of the 6 resizable columns
         let mut lefts = [0.0f32; 8];
+        let mut action_change: Option<(usize, organimizer::plan::DuplicateAction)> = None;
+        let mut include_change: Option<(usize, bool)> = None;
         TableBuilder::new(ui)
             .id_salt(("files", self.layout_gen))
             .striped(true)
@@ -3166,7 +3212,7 @@ impl App {
             .column(Column::initial(w(2, fs * 8.0)).at_least(60.0).clip(true))
             .column(Column::initial(w(3, fs * 11.0)).at_least(70.0).clip(true))
             .column(Column::initial(w(4, fs * 7.5)).at_least(60.0).clip(true))
-            .column(Column::initial(w(5, fs * 7.0)).at_least(60.0).clip(true))
+            .column(Column::initial(w(5, fs * 12.0)).at_least(140.0).clip(true))
             .column(Column::remainder().at_least(60.0).clip(true))
             .header(row_h + 4.0, |mut h| {
                 lefts[0] = h
@@ -3227,9 +3273,10 @@ impl App {
                     });
                     row.col(|ui| {
                         let txt = match it.status {
+                            Status::Move if it.duplicate.is_some() => rel(&root, &it.dest_dir),
                             Status::Move if it.is_rename_only() => "(same folder)".to_string(),
                             Status::Move => rel(&root, &it.dest_dir),
-                            Status::AlreadySorted | Status::Unchanged => "— (stays)".into(),
+                            Status::AlreadySorted | Status::Unchanged | Status::Duplicate => "— (stays)".into(),
                             _ => "—".into(),
                         };
                         let r = ui.add(egui::Label::new(txt).truncate());
@@ -3255,14 +3302,53 @@ impl App {
                         }
                     });
                     row.col(|ui| {
-                        let r = ui.label(
-                            RichText::new(status_text(it)).color(status_color(&it.status, it.renamed_for_collision)),
-                        );
-                        if let Status::Error(e) = &it.status {
-                            r.on_hover_text(e);
+                        if it.duplicate.is_some() {
+                            let item_i = view[idx];
+                            let mut inc = it.include;
+                            let tip = if inc {
+                                "Untick to skip this row on Apply"
+                            } else {
+                                "Ticked rows with Move to _Duplicates are applied"
+                            };
+                            if ui.checkbox(&mut inc, "").on_hover_text(tip).changed() {
+                                include_change = Some((item_i, inc));
+                            }
+                            let mut act = it.duplicate.as_ref().unwrap().action;
+                            let labels = [
+                                organimizer::plan::DuplicateAction::Leave,
+                                organimizer::plan::DuplicateAction::MoveToDuplicates,
+                            ];
+                            egui::ComboBox::from_id_salt(("dup-act", item_i))
+                                .selected_text(act.label())
+                                .width(self.s.font_size * 10.0)
+                                .show_ui(ui, |ui| {
+                                    for a in labels {
+                                        ui.selectable_value(&mut act, a, a.label());
+                                    }
+                                });
+                            if act != it.duplicate.as_ref().unwrap().action {
+                                action_change = Some((item_i, act));
+                            }
+                        } else {
+                            let r = ui.label(
+                                RichText::new(status_text(it)).color(status_color(&it.status, it.renamed_for_collision)),
+                            );
+                            if let Status::Error(e) = &it.status {
+                                r.on_hover_text(e);
+                            }
                         }
                     });
                     row.col(|ui| {
+                        if it.duplicate.is_some() {
+                            ui.add(
+                                egui::Label::new(RichText::new(status_text(it)).color(amber()))
+                                    .truncate(),
+                            )
+                            .on_hover_text(format!(
+                                "Exact duplicate of {}",
+                                it.duplicate.as_ref().unwrap().keeper.display()
+                            ));
+                        }
                         if let Some(first) = it.warnings.first() {
                             let more = if it.warnings.len() > 1 { format!(" (+{})", it.warnings.len() - 1) } else { String::new() };
                             ui.add(egui::Label::new(RichText::new(format!("⚠ {first}{more}")).color(amber())).truncate())
@@ -3271,6 +3357,19 @@ impl App {
                     });
                 });
             });
+        if let (Some(plan), Some((i, on))) = (self.plan.as_mut(), include_change) {
+            plan.items[i].include = on;
+            if !on && plan.items[i].status == Status::Move && plan.items[i].duplicate.is_some() {
+                // untick: do not move this extra
+            }
+            self.counts = plan.counts();
+            self.view_dirty = true;
+        }
+        if let (Some(plan), Some((i, act))) = (self.plan.as_mut(), action_change) {
+            organimizer::duplicates::set_action(plan, i, act);
+            self.counts = plan.counts();
+            self.view_dirty = true;
+        }
         if let Some(c) = clicked {
             self.sort = if self.sort.0 == c { (c, !self.sort.1) } else { (c, true) };
             self.view_dirty = true;
@@ -3454,6 +3553,19 @@ impl App {
                     ));
                     if n.warnings > 0 {
                         ui.label(RichText::new(format!("{} file(s) have notes in the preview (⚠).", n.warnings)).color(amber()));
+                    }
+                    if n.duplicates > 0 {
+                        let moved_dups = self.plan.as_ref().map(|p| {
+                            p.items.iter().filter(|i| i.duplicate.is_some() && i.status == Status::Move && i.include).count()
+                        }).unwrap_or(0);
+                        ui.label(
+                            RichText::new(format!(
+                                "{} — {} will be moved to _Duplicates; the rest stay where they are. Nothing is deleted.",
+                                organimizer::duplicates::DuplicateSummary { groups: 0, extras: n.duplicates, bytes: n.duplicate_bytes }.label(),
+                                moved_dups
+                            ))
+                            .color(amber()),
+                        );
                     }
                     ui.label("Nothing is overwritten or deleted; name clashes get “ (1)”, “ (2)”…");
                     ui.label("An undo log is written to the chosen folder first, so Undo can restore every original name and location.");

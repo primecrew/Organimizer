@@ -36,6 +36,9 @@ pub enum Status {
     Error(String),
     /// Month-folder sorting is off and the rules do not change the name.
     Unchanged,
+    /// 3.1.6: exact duplicate of another file (Organize tab). Left in place
+    /// unless the user chooses Move to _Duplicates.
+    Duplicate,
 }
 
 impl Status {
@@ -46,8 +49,36 @@ impl Status {
             Status::NoDate => "No date (skipped)",
             Status::Error(_) => "Error",
             Status::Unchanged => "Unchanged",
+            Status::Duplicate => "Duplicate",
         }
     }
+}
+
+/// What to do with an Organize-tab exact duplicate (3.1.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DuplicateAction {
+    /// Default: do not move or rename this file.
+    Leave,
+    /// Move it to `_Duplicates` under the destination root.
+    MoveToDuplicates,
+}
+
+impl DuplicateAction {
+    pub fn label(self) -> &'static str {
+        match self {
+            DuplicateAction::Leave => "Leave in place",
+            DuplicateAction::MoveToDuplicates => "Move to _Duplicates",
+        }
+    }
+}
+
+/// Set when this plan item is an exact duplicate of `keeper`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DuplicateMark {
+    pub keeper: PathBuf,
+    pub keeper_label: String,
+    pub size: u64,
+    pub action: DuplicateAction,
 }
 
 #[derive(Debug, Clone)]
@@ -77,6 +108,10 @@ pub struct PlanItem {
     /// 3.1.4: remove this folder only if it is empty at Apply time
     /// (empty Subs / Subtitles folders after subtitles are moved).
     pub remove_if_empty: bool,
+    /// When false, Apply skips this row (Organize per-row untick). Default true.
+    pub include: bool,
+    /// 3.1.6: this file is an exact duplicate of `keeper` (Organize tab).
+    pub duplicate: Option<DuplicateMark>,
 }
 
 impl PlanItem {
@@ -96,6 +131,8 @@ impl PlanItem {
             warnings: Vec::new(),
             is_dir: false,
             remove_if_empty: false,
+            include: true,
+            duplicate: None,
             source,
         }
     }
@@ -331,6 +368,10 @@ pub struct PlanCounts {
     pub new_folders: usize,
     /// Distinct destination folders (new or existing).
     pub dest_folders: usize,
+    /// 3.1.6: exact-duplicate extras on the Organize tab.
+    pub duplicates: usize,
+    /// Total size of those extras (bytes they occupy).
+    pub duplicate_bytes: u64,
 }
 
 impl Plan {
@@ -339,8 +380,12 @@ impl Plan {
         let mut folders = HashSet::new();
         let mut all_folders = HashSet::new();
         for it in &self.items {
+            if it.duplicate.is_some() {
+                c.duplicates += 1;
+                c.duplicate_bytes += it.duplicate.as_ref().map(|d| d.size).unwrap_or(0);
+            }
             match it.status {
-                Status::Move => {
+                Status::Move if it.include => {
                     c.to_move += 1;
                     if it.renamed_for_collision {
                         c.collisions += 1;
@@ -356,10 +401,12 @@ impl Plan {
                         folders.insert(it.dest_dir.clone());
                     }
                 }
+                Status::Move => {}
                 Status::AlreadySorted => c.already_sorted += 1,
                 Status::NoDate => c.no_date += 1,
                 Status::Error(_) => c.errors += 1,
                 Status::Unchanged => c.unchanged += 1,
+                Status::Duplicate => {}
             }
             if !it.warnings.is_empty() {
                 c.warnings += 1;
