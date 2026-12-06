@@ -2,12 +2,12 @@
 
 [Back to the guide](README.md)
 
-Organimizer 3.1.3 runs on Windows 10 and 11. It is not code-signed, so Windows may show “Windows protected your PC” the first time. Click **More info › Run anyway** after checking the SHA-256 published with the release.
+Organimizer 3.1.8 runs on Windows 10 and 11. It is not code-signed, so Windows may show “Windows protected your PC” the first time. Click **More info › Run anyway** after checking the SHA-256 published with the release.
 
 ## Install or unzip
 
-- **Installer:** run `Organimizer-v3.1.3-setup.exe`. The default is a per-user install (no administrator rights) in `%LOCALAPPDATA%\Programs\Organimizer`. You can also install for everyone in Program Files. The Start Menu shortcut is **PrimeCrew Software › Organimizer**.
-- **Portable zip:** unzip `Organimizer-v3.1.3-win64.zip` anywhere you like and run `Organimizer.exe`. Nothing is written to the registry.
+- **Installer:** run `Organimizer-v3.1.8-setup.exe`. The default is a per-user install (no administrator rights) in `%LOCALAPPDATA%\Programs\Organimizer`. You can also install for everyone in Program Files. The Start Menu shortcut is **PrimeCrew Software › Organimizer**.
+- **Portable zip:** unzip `Organimizer-v3.1.8-win64.zip` anywhere you like and run `Organimizer.exe`. Nothing is written to the registry.
 
 Either way, this user guide sits in the `docs` folder next to `Organimizer.exe`. **Help › User Guide** (F1) opens `docs\index.html` in your browser.
 
@@ -30,7 +30,7 @@ The installer recognizes an installed PhotoSorter, installs Organimizer next to 
 
 ## The main window
 
-The header under the menu bar shows the app icon, **Organimizer** and the version. Dark mode follows **Tools › Options › Appearance**, or the Light / Dark button in the top-right corner.
+The header under the menu bar shows the app icon, **Organimizer** and the version. Dark mode follows **Tools › Options › Appearance**, or the Light / Dark button in the top-right corner. **Remember window position and layout** (on by default in Tools › Options) brings back the window’s place, size and panel arrangement at the next start.
 
 Four tabs sit under the header:
 
@@ -44,7 +44,7 @@ Four tabs sit under the header:
 ## A first run (Organize)
 
 1. Click **Browse…** (or **File › Open Folder…**, Ctrl+O) and pick a folder of photos or videos. You can also drag a folder onto the window.
-2. Leave **File types** on *Images & videos* unless you want something else.
+2. Leave **File types** on *Images & videos* unless you want something else. **Check for duplicates** sits immediately to the right of **Include subfolders** (off by default). Tick it if you want exact duplicate photos and videos left in place or moved to `_Duplicates` instead of a ` (1)` copy. Nothing is deleted; Undo puts those moves back. See [Organize](organize.md#check-for-duplicates-optional).
 3. Optionally add a rename rule (see [Rename rules](rules.md)). You can also skip rules and only sort into date folders.
 4. Leave **Sort into date folders** on for folders such as `March 2024`, or turn it off to only rename.
 5. Check the preview. Then click **Apply** and confirm. An undo log is written first; **Undo last run** puts everything back. **Keep original dates** (on by default) keeps each file’s Created, Modified and Accessed times; details are under [Options › File dates](options.md#file-dates).
@@ -56,8 +56,9 @@ Nothing is overwritten or deleted. If a new name is already taken, Organimizer a
 1. Click the **Movies & TV** tab.
 2. Choose the folder with your movies or episodes and click **Scan**. Nothing is changed.
 3. Leave the mode on **Rename only** if the folders are already right (`Show (Year)\Season 02`, `Movie (Year)`). Use **Full sort** for a mixed downloads folder.
-4. Check the proposals. Green rows start ticked; amber and red rows start unticked until you review them.
-5. Click **Apply** and confirm. **Undo last run** moves everything back. Empty folders are left in place (nothing is ever deleted).
+4. Leave **Move subtitles next to videos** on (the default) so files in a `Subs` / `Subtitles` folder, and loose scene-named subtitle files, are moved next to their video. Unmatched files are listed and left. See [Movies & TV](movies-and-tv.md).
+5. Check the proposals. Green rows start ticked; amber and red rows start unticked until you review them.
+6. Click **Apply** and confirm. **Undo last run** moves everything back. Empty folders are left in place (nothing is ever deleted).
 
 ## A first run (Game Screenshots)
 

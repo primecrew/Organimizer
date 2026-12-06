@@ -1,4 +1,4 @@
-# Organimizer 3.1.7
+# Organimizer 3.1.8
 
 By PrimeCrew Software. Formerly **PhotoSorter** (2.x; the last PhotoSorter
 release is [v2.0.5](https://github.com/primecrew/Organimizer/releases/tag/v2.0.5)).
@@ -30,10 +30,10 @@ with four tabs:
 Everything is shown in a preview first, nothing is ever overwritten or
 deleted, and the last run can be undone.
 
-> **Branch note:** Development continues on `v3-organimizer`. As of 3.0.9,
-> `master` matches that branch through 3.0.9. Official 3.1.0, 3.1.1, 3.1.2,
-> 3.1.3 and 3.1.4 builds are on `v3-organimizer` only. 3.1.3 and 3.1.4 were
-> published as GitHub pre-releases (Latest remains 3.0.9).
+> **Branch note:** As of 3.1.8, `master` matches `v3-organimizer` through
+> 3.1.8. This is the official Latest GitHub release since 3.0.9. 3.1.3–3.1.7
+> were also published as pre-releases for testing. OpenSubtitles stays on
+> `feature/opensubtitles` and is not in this release.
 >
 > **User guide:** [docs/guide/README.md](docs/guide/README.md)
 
@@ -132,7 +132,7 @@ files, the old "PrimeCrew Organimizer" shortcut and a duplicate Add/Remove
 entry). Both contain README.txt, the offline user guide in `docs\`, LICENSE, COPYRIGHT and
 THIRD-PARTY-NOTICES.txt.
 
-End-user docs: `dist/v3.1.7/README.txt` (shipped as `README.txt` with a 3.1.7 build) and the packaged
+End-user docs: `dist/v3.1.8/README.txt` (shipped as `README.txt` with a 3.1.8 build) and the packaged
 HTML guide built from `docs/guide/` (shipped as `docs\index.html` next to the exe),
 together with `LICENSE`, `COPYRIGHT` and `dist/v3.1.0/THIRD-PARTY-NOTICES.txt` (generated at release; older copies are no longer kept in the tree); older versions' README.txt under `dist/v2.*` and `dist/v3.*`,
 v1 docs: `dist/README.txt`. Version history: [CHANGELOG.md](CHANGELOG.md).
@@ -292,7 +292,7 @@ THIRD-PARTY-NOTICES.txt from `cargo metadata`.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.1.0, 3.1.1, 3.1.2, 3.1.3, 3.1.4, 3.1.6, 3.1.7.
+See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.1.0, 3.1.1, 3.1.2, 3.1.3, 3.1.4, 3.1.6, 3.1.7, 3.1.8.
 
 ## License
 

@@ -24,7 +24,7 @@ The screenshots in this guide were taken in **Dark** theme.
 
 **Help › Check for updates…** always works, even when automatic checks are off. It tells you that you are up to date, shows an error, or shows the new version and its release notes, with **Update now** or **Later**. Nothing is downloaded or installed until you click **Update now**.
 
-An update is offered only when the latest GitHub release is a newer stable Organimizer (for example `v3.0.9`), not a draft or prerelease, and not an older product such as PhotoSorter 2.0.5. The official `setup.exe` or portable zip is then downloaded and checked against the SHA-256 published in that release's SHA256SUMS file. A mismatch aborts; no files are changed.
+An update is offered only when the latest GitHub release is a newer stable Organimizer (for example `v3.1.8`), not a draft or prerelease, and not an older product such as PhotoSorter 2.0.5. The official `setup.exe` or portable zip is then downloaded and checked against the SHA-256 published in that release's SHA256SUMS file. A mismatch aborts; no files are changed.
 
 - **Installed with setup:** the verified setup runs silently in the same folder, waits for Organimizer to close, then relaunches it. Your settings and files stay as they are.
 - **Portable zip:** the verified zip replaces `Organimizer.exe` and the shipped docs and licenses beside it. `Organimizer.ini` and other files you added are left in place.

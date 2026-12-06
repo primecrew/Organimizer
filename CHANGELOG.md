@@ -4,6 +4,20 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.1.8 – Official release of 3.1.0–3.1.7 (branch `v3-organimizer`, also on `master`)
+- First Latest GitHub release since 3.0.9. Behaviour matches 3.1.7; help
+  and end-user docs now cover everything added after 3.0.9:
+  Game Screenshots (Steam names, templates, Game catalog), remember
+  window position and layout (Tools › Options, on by default), Quick
+  rename (mixed folders, prefix and date/counter template), Move
+  subtitles next to videos on Movies & TV (on by default, including
+  Subs / Subtitles folders), and Check for duplicates on Organize
+  (Source step, next to Include subfolders, off by default; Leave in
+  place or Move to `_Duplicates`; nothing is deleted; Undo restores
+  moves).
+- No OpenSubtitles support in this release (that work stays on
+  `feature/opensubtitles`).
+
 ## 3.1.7 – Check for duplicates next to Include subfolders (branch `v3-organimizer`)
 - On the Organize tab, **Check for duplicates** is in step 1 (Source &
   filter), immediately to the right of **Include subfolders**, so it is

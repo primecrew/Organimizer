@@ -2203,7 +2203,7 @@ impl App {
                         ui.label(RichText::new(format!("v{}", about::VERSION)).weak().small());
                     });
                     ui.label(
-                        RichText::new("Rename & sort files into date folders · organize movies and TV shows for Plex, Jellyfin, and Emby")
+                        RichText::new("Rename & sort files into date folders · organize movies and TV shows for Plex, Jellyfin, and Emby · Steam screenshots · Quick rename")
                             .weak(),
                     );
                 });

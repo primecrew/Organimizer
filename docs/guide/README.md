@@ -2,14 +2,22 @@
 
 Organimizer is a Windows app from PrimeCrew Software (formerly PhotoSorter). It has four tabs.
 
-- **Organize** renames files with an ordered list of rules and can sort them into date folders such as `March 2024`.
-- **Movies & TV** organizes movies and TV episodes into the folder layout Plex, Jellyfin, Emby and Kodi expect.
+- **Organize** renames files with an ordered list of rules and can sort them into date folders such as `March 2024`. Optional **Check for duplicates** (next to Include subfolders, off by default) finds exact duplicate photos and videos.
+- **Movies & TV** organizes movies and TV episodes into the folder layout Plex, Jellyfin, Emby and Kodi expect. **Move subtitles next to videos** (on by default) picks up files from a `Subs` / `Subtitles` folder.
 - **Game Screenshots** renames Steam screenshots with the game name, date and a per-game number, using editable filename and folder templates (default folder `{YYYY}_{MM} {game}`; Game folder / Date prefix, or your own). **Game catalog…** browses every cached game even when no folder is scanned.
 - **Quick rename** renames a mixed folder in place with a free-form prefix and a date / counter template, without using the Organize rule editor.
 
 You always check a preview first. Nothing changes on disk until you click **Apply** and confirm. **Undo last run** puts everything back.
 
-![The Organimizer main window on the Organize tab. The header shows the app icon, name and version 3.0.9. Step 1 has a folder path, Browse and Recent. Step 2 lists rename rules with Add rule and a preset box. Step 3 has Sort into date folders switched on. The preview table is empty below.](images/main-window.png)
+### What’s new since 3.0.9
+
+- **Game Screenshots** — Steam screenshot names, templates and Game catalog. See [Game Screenshots](game-screenshots.md).
+- **Remember window position and layout** (Tools › Options, on by default). See [Options](options.md).
+- **Quick rename** — mixed folders, a prefix and a date / counter template. See [Quick rename](quick-rename.md).
+- **Move subtitles next to videos** on Movies & TV (on by default), including `Subs` / `Subtitles` folders. See [Movies & TV](movies-and-tv.md).
+- **Check for duplicates** on Organize, in the Source step next to Include subfolders (off by default). Leave extras in place or move them to `_Duplicates`. Nothing is deleted; Undo restores moves. See [Organize](organize.md#check-for-duplicates-optional).
+
+![The Organimizer main window on the Organize tab. The header shows the app icon, name and version. Step 1 has a folder path, Browse and Recent. Step 2 lists rename rules with Add rule and a preset box. Step 3 has Sort into date folders switched on. The preview table is empty below.](images/main-window.png)
 
 ## Contents
 

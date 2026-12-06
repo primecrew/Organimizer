@@ -21,7 +21,7 @@ pub const GAME_SCREENSHOTS_TAB: &str = "Game Screenshots";
 /// Tab label (Quick rename, 3.1.3).
 pub const QUICK_RENAME_TAB: &str = "Quick rename";
 /// One-line description (About, version resource Comments).
-pub const DESCRIPTION: &str = "Rename and sort files into date folders, organize movies and TV shows for Plex, Jellyfin, and Emby, and rename Steam game screenshots";
+pub const DESCRIPTION: &str = "Rename and sort files into date folders, organize movies and TV shows for Plex, Jellyfin, and Emby, rename Steam game screenshots, and quickly rename mixed folders";
 /// Short distribution note (docs / tests); Help > About uses a shorter line.
 pub const DISTRIBUTION_NOTE: &str = "Portable zip or installer. The portable copy keeps Organimizer.ini \
 next to the exe; an installed copy keeps it in %APPDATA%\\PrimeCrew Software\\Organimizer. The exe \
@@ -33,7 +33,7 @@ pub const ABOUT_NOTE: &str = "The exe is not code-signed, so Windows SmartScreen
 /// License line (About); the full text ships as LICENSE beside the exe.
 pub const LICENSE_LINE: &str = "Licensed under GPL v3";
 
-/// "Organimizer 3.1.7".
+/// "Organimizer 3.1.8".
 pub fn title_with_version() -> String {
     format!("{PRODUCT} {VERSION}")
 }
@@ -55,8 +55,8 @@ mod tests {
         assert_eq!(PREV_PRODUCT, "PrimeCrew Organimizer");
         assert_eq!(FORMER_NAME, "PhotoSorter");
         assert_eq!(PUBLISHER, "PrimeCrew Software");
-        assert_eq!(VERSION, "3.1.7");
-        assert_eq!(title_with_version(), "Organimizer 3.1.7");
+        assert_eq!(VERSION, "3.1.8");
+        assert_eq!(title_with_version(), "Organimizer 3.1.8");
         assert_eq!(MOVIES_TV_TAB, "Movies & TV");
         assert_eq!(GAME_SCREENSHOTS_TAB, "Game Screenshots");
         assert_eq!(QUICK_RENAME_TAB, "Quick rename");
