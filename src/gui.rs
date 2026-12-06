@@ -223,6 +223,7 @@ struct OptionsDraft {
     show_key: bool,
     check_for_updates: bool,
     keep_original_dates: bool,
+    standardize_extensions: bool,
 }
 
 /// Small modal dialogs of the menu bar.
@@ -468,6 +469,7 @@ impl App {
             template: self.s.folder_template.clone(),
             date: self.s.date.clone(),
             sort_into_folders: self.s.sort_into_folders,
+            standardize_extensions: self.s.standardize_extensions,
         }
     }
 
@@ -486,12 +488,13 @@ impl App {
     /// Everything that influences the plan. If it changes, the preview is stale.
     fn signature(&self) -> String {
         format!(
-            "{}|{:?}|{}|{}|{}|{:?}",
+            "{}|{:?}|{}|{}|{}|{}|{:?}",
             self.scan_signature(),
             self.s.date,
             self.s.folder_template,
             self.s.sort_into_folders,
             self.s.check_for_duplicates,
+            self.s.standardize_extensions,
             self.s.rules
         )
     }
@@ -1798,6 +1801,7 @@ impl App {
             show_key: false,
             check_for_updates: self.s.check_for_updates,
             keep_original_dates: self.s.keep_original_dates,
+            standardize_extensions: self.s.standardize_extensions,
         });
     }
 
@@ -3830,6 +3834,7 @@ impl App {
             show_key: draft.show_key,
             check_for_updates: self.s.check_for_updates,
             keep_original_dates: self.s.keep_original_dates,
+            standardize_extensions: self.s.standardize_extensions,
         };
         let mut open_lookup_guide = false;
         let mut open_url: Option<&'static str> = None;
@@ -3903,6 +3908,24 @@ impl App {
                     ui.label(
                         RichText::new(
                             "On by default, and the same setting for Organize, Movies & TV and Game Screenshots.                              Also on each tab’s Apply bar.",
+                        )
+                        .weak()
+                        .small(),
+                    );
+                });
+                ui.add_space(6.0);
+
+                options_group(ui, "File names", |ui| {
+                    ui.checkbox(
+                        &mut draft.standardize_extensions,
+                        "Use standard extensions: .jpeg/.jfif/etc. to .jpg, .mpeg/.mpe to .mpg",
+                    )
+                    .on_hover_text(
+                        "On by default. When on, photos named .jpeg, .jfif, .jpe, .jif or .jfi (any case, including .JPG and .JPEG) are planned with the extension .jpg, and videos named .mpeg or .mpe (any case, including .MPG) are planned with .mpg. Only the extension is changed; the file itself is not re-encoded. Other video types such as .mp4, .m2ts, .ts and .m2v are left alone. This is a preference, not a rename rule, and also applies when Organize has no rules. Existing files are never overwritten. Turn it off to keep the original extensions.",
+                    );
+                    ui.label(
+                        RichText::new(
+                            "On by default, for Organize, Quick rename and Game Screenshots. Uppercase .JPG / .JPEG become lowercase .jpg; uppercase .MPG becomes .mpg.",
                         )
                         .weak()
                         .small(),
@@ -4099,6 +4122,7 @@ impl App {
             self.s.extensions = draft.extensions.trim().to_string();
             self.s.check_for_updates = draft.check_for_updates;
             self.s.keep_original_dates = draft.keep_original_dates;
+            self.s.standardize_extensions = draft.standardize_extensions;
             self.order_ui = draft.order_ui;
             self.sync_order();
             self.save_settings();

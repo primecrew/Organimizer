@@ -630,7 +630,7 @@ mod tests {
         // results
         assert_eq!(fs::read_to_string(r.join("March 2024/a (1).jpg")).unwrap(), "a");
         assert_eq!(fs::read_to_string(r.join("March 2024/a.jpg")).unwrap(), "existing");
-        assert_eq!(fs::read_to_string(r.join("July 2023/B.JPG")).unwrap(), "b");
+        assert_eq!(fs::read_to_string(r.join("July 2023/B.jpg")).unwrap(), "b");
         assert_eq!(fs::read_to_string(r.join("January 2020/IMG_20200105_101010.png")).unwrap(), "img");
         assert!(r.join("notes.txt").exists());
         assert!(r.join("Trip/October 2026/c.heic").exists());
@@ -823,7 +823,7 @@ mod tests {
                 assert_eq!(a.dest_path, b.dest_path);
                 assert_eq!(a.status, b.status);
                 assert_eq!(a.renamed_for_collision, b.renamed_for_collision);
-                assert!(b.warnings.is_empty());
+                assert_eq!(a.warnings, b.warnings);
             }
             assert_eq!(v1.counts(), v2.counts());
         }
@@ -894,7 +894,7 @@ mod tests {
             vec![
                 ("a.jpg".into(), "photo.jpg".into()),
                 ("b.JPG".into(), "photo (1).jpg".into()),
-                ("c.jpeg".into(), "photo.jpeg".into()),
+                ("c.jpeg".into(), "photo (2).jpg".into()),
                 ("d.png".into(), "photo.png".into()),
                 ("sub/e.jpg".into(), "sub/photo.jpg".into()),
             ]
@@ -1006,7 +1006,7 @@ mod tests {
         assert_eq!(
             names(&plan, r),
             vec![
-                ("March 2024/keep.JPG".into(), "March 2024/KEEP.JPG".into()),
+                ("March 2024/keep.JPG".into(), "March 2024/KEEP.jpg".into()),
                 ("March 2024/x.jpg".into(), "March 2024/X.jpg".into()),
             ]
         );

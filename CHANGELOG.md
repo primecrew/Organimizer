@@ -4,6 +4,23 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.1.10 – Standard JPEG and MPEG extensions (branch `v3-organimizer`, pre-release)
+- **Use standard extensions: .jpeg/.jfif/etc. to .jpg, .mpeg/.mpe to .mpg**
+  in Tools › Options › File names (on by default, saved in Organimizer.ini).
+  A global preference, not a rename rule. Photos named `.jpeg`, `.jfif`,
+  `.jpe`, `.jif` or `.jfi` (any case, including `.JPG` and `.JPEG`) are
+  planned with the extension `.jpg`. Videos named `.mpeg` or `.mpe` (any
+  case, including `.MPG`) are planned with `.mpg`. Other video types such
+  as `.mp4`, `.m2ts`, `.ts` and `.m2v` are left alone. Only the extension
+  is changed; file bytes are not. The preview shows the change; clashes
+  use the usual ` (n)` suffix; Undo restores the original name and
+  extension. Applies on Organize (including when there are no rename
+  rules), Quick rename and Game Screenshots. Turn it off to keep the
+  original extensions.
+- `.jfif`, `.jfi`, `.jif`, `.jpe` and `.mpe` are recognized as image /
+  video types everywhere (Organize, Quick rename, Find duplicates, Game
+  Screenshots, and the default Images & videos list).
+
 ## 3.1.9 – Duplicate checks on Quick rename, and Tools › Find duplicates (branch `v3-organimizer`, pre-release)
 - **Quick rename:** optional **Check for duplicates**, immediately to the
   right of **Include subfolders** (off by default; own ini key

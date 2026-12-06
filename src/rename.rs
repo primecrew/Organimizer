@@ -1889,7 +1889,7 @@ pub fn detect_media_extensions(path: &Path) -> Option<&'static [&'static str]> {
         "mrw", "raw", "rwl", "iiq", "rw2",
     ];
     if at(0, &[0xFF, 0xD8, 0xFF]) {
-        return Some(&["jpg", "jpeg", "jpe", "jfif"]);
+        return Some(&["jpg", "jpeg", "jpe", "jfif", "jfi", "jif"]);
     }
     if at(0, &[0x89, b'P', b'N', b'G']) {
         return Some(&["png"]);
@@ -1932,7 +1932,7 @@ pub fn detect_media_extensions(path: &Path) -> Option<&'static [&'static str]> {
         return Some(&["wmv"]);
     }
     if at(0, &[0x00, 0x00, 0x01, 0xBA]) {
-        return Some(&["mpg", "mpeg", "vob"]);
+        return Some(&["mpg", "mpeg", "mpe", "vob"]);
     }
     if at(0, b"FLV") {
         return Some(&["flv"]);

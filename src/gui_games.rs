@@ -140,6 +140,7 @@ impl App {
             month_folder: self.s.games.month_folder,
             filename_template: self.s.games.filename_template.clone(),
             folder_template: self.s.games.folder_template.clone(),
+            standardize_extensions: self.s.standardize_extensions,
         }
     }
 

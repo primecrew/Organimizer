@@ -467,7 +467,18 @@ pub fn apply_action(item: &mut PlanItem, action: DuplicateAction, reserved: &mut
                 return true;
             }
             let dir = duplicates_dir(item);
-            let name = item.original_name();
+            let orig = item.original_name();
+            let name = if let Some(std_name) = crate::plan::standardized_file_name(&orig) {
+                let std_ext = crate::plan::split_name(&std_name).1;
+                let planned_ext = crate::plan::split_name(&item.new_name).1;
+                if planned_ext.eq_ignore_ascii_case(std_ext) {
+                    std_name
+                } else {
+                    orig
+                }
+            } else {
+                orig
+            };
             let (dest, renamed) = unique_dest_for(&dir, &name, reserved, Some(&item.source));
             reserved.insert(key(&dest));
             item.dest_dir = dir;
@@ -548,7 +559,12 @@ mod tests {
     }
 
     fn plan_of(root: &Path, files: &[PathBuf]) -> Plan {
-        let opts = PlanOptions { template: DEFAULT_TEMPLATE.into(), date: mod_date(), sort_into_folders: true };
+        let opts = PlanOptions {
+            template: DEFAULT_TEMPLATE.into(),
+            date: mod_date(),
+            sort_into_folders: true,
+            ..Default::default()
+        };
         let stages = stages_with_rules(&[], &ext_jpg()).unwrap();
         let cancel = AtomicBool::new(false);
         plan::build_plan(root, files, &opts, &stages, &cancel, &mut |_, _| {})
@@ -769,6 +785,7 @@ mod tests {
             &[],
             &settings,
             &date,
+            true,
             &cancel,
             &mut |_, _| {},
         );
@@ -814,6 +831,7 @@ mod tests {
             &[],
             &settings,
             &date,
+            true,
             &cancel,
             &mut |_, _| {},
         );

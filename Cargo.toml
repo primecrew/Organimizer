@@ -1,6 +1,6 @@
 [package]
 name = "organimizer"
-version = "3.1.9"
+version = "3.1.10"
 edition = "2024"
 description = "Organimizer: rename and sort files into date folders, organize movies and TV shows for Plex, Jellyfin, and Emby, rename Steam game screenshots, and quickly rename mixed folders"
 license = "GPL-3.0-or-later"

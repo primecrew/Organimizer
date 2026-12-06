@@ -54,6 +54,7 @@ fn main() {
         template: s.folder_template.clone(),
         date: s.date.clone(),
         sort_into_folders: s.sort_into_folders,
+        standardize_extensions: s.standardize_extensions,
     };
     let plan = build_plan(&root, &sc.files, &opts, &stages, &no, &mut |_, _| {});
     let rel =

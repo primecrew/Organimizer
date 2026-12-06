@@ -122,6 +122,7 @@ impl App {
         let recursive = self.s.find_dups.include_subfolders;
         let blacklist = self.s.blacklist.clone();
         let date = DateConfig::default();
+        let standardize_extensions = self.s.standardize_extensions;
         let exts: Vec<String> = scan::MEDIA_EXTENSIONS.iter().map(|s| (*s).to_string()).collect();
         let filter = Filter::Exts(exts.clone());
         self.find_dups.progress = ("Scanning…".into(), 0.0);
@@ -157,6 +158,13 @@ impl App {
                 return;
             }
             let mut plan = duplicates::plan_for_scan(&root, &res.files, &date);
+            if standardize_extensions {
+                for it in &mut plan.items {
+                    // Leave is still report only; new_name is updated so
+                    // Move to _Duplicates uses the standard extension.
+                    let _ = organimizer::plan::apply_standard_extension(it);
+                }
+            }
             let mut t = Ticker::new();
             let _ = duplicates::annotate_plan_with(
                 &mut plan,

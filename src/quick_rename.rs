@@ -550,6 +550,7 @@ pub fn build_plan(
     dirs: &[PathBuf],
     settings: &QuickSettings,
     date: &DateConfig,
+    standardize_extensions: bool,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Plan {
@@ -688,6 +689,9 @@ pub fn build_plan(
         let (new_name, mut warns) = render_filename(&settings.prefix, &settings.template, &ctx);
         item.warnings.append(&mut warns);
         item.new_name = new_name;
+        if standardize_extensions && !item.is_dir {
+            crate::plan::apply_standard_extension(&mut item);
+        }
         let (dest, renamed) = unique_dest_for(&item.dest_dir, &item.new_name, &reserved, Some(&item.source));
         reserved.insert(plan::key(&dest));
         if utf16_len(&dest.to_string_lossy()) > MAX_PATH_UTF16 {
@@ -801,7 +805,7 @@ mod tests {
         } else {
             Vec::new()
         };
-        build_plan(dir, &files, &dirs, s, &date_only_modified(), &AtomicBool::new(false), &mut |_, _| {})
+        build_plan(dir, &files, &dirs, s, &date_only_modified(), false, &AtomicBool::new(false), &mut |_, _| {})
     }
 
     fn finals(plan: &Plan) -> Vec<(String, String, Status)> {

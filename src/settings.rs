@@ -202,6 +202,9 @@ pub struct Settings {
     /// After a move or rename, restore Created, Modified and Accessed times
     /// (3.1.1; on by default). Applies to every tab.
     pub keep_original_dates: bool,
+    /// 3.1.10: change JPEG aliases (and `.JPG`) to `.jpg`, and `.mpeg` /
+    /// `.mpe` (and `.MPG`) to `.mpg`. On by default. A preference, not a rule.
+    pub standardize_extensions: bool,
     pub extensions: String,
     pub date: DateConfig,
     pub folder_template: String,
@@ -261,6 +264,7 @@ impl Default for Settings {
             // unless the user ticks "Include subfolders".
             include_subfolders: false,
             keep_original_dates: true,
+            standardize_extensions: true,
             extensions: DEFAULT_EXTENSIONS.to_string(),
             date: DateConfig::default(),
             folder_template: DEFAULT_TEMPLATE.to_string(),
@@ -572,6 +576,9 @@ impl Settings {
         }
         if let Some(v) = get("general", "keep_original_dates").and_then(parse_bool) {
             s.keep_original_dates = v;
+        }
+        if let Some(v) = get("general", "standardize_extensions").and_then(parse_bool) {
+            s.standardize_extensions = v;
         }
         if get("blacklist", "custom").and_then(parse_bool) == Some(true) {
             let mut entries: Vec<(u32, String)> = d
@@ -979,6 +986,14 @@ include_subfolders = {include_subfolders}
 ; this mainly matters when a file is copied across drives. Default: true
 keep_original_dates = {keep_original_dates}
 
+; Change common JPEG aliases (.jpeg, .jfif, .jpe, .jif, .jfi, and
+; uppercase .JPG / .JPEG) to .jpg, and .mpeg / .mpe (and uppercase
+; .MPG) to .mpg. Only the extension is changed; file bytes are not.
+; Other video types such as .mp4, .m2ts, .ts and .m2v are left alone.
+; Applies to Organize, Quick rename and Game Screenshots (a preference,
+; not a rename rule). Default: true
+standardize_extensions = {standardize_extensions}
+
 ; File extensions to process (case-insensitive), separated by commas.
 ; Only image, camera RAW and video types are ever accepted; anything else
 ; (txt, pdf, xmp, json, ...) is ignored and never touched.
@@ -1378,6 +1393,7 @@ include_subfolders = {find_dups_sub}
             last_folder = one(&self.last_folder),
             include_subfolders = self.include_subfolders,
             keep_original_dates = self.keep_original_dates,
+            standardize_extensions = self.standardize_extensions,
             default_exts = DEFAULT_EXTENSIONS,
             extensions = one(&self.extensions),
             source = self.date.mode.key(),
@@ -1860,6 +1876,8 @@ mod tests {
         assert!(!Settings::default().quick.check_for_duplicates, "Quick rename duplicate check is off by default");
         assert!(text.contains("quick_rename_check_for_duplicates = false"));
         assert!(Settings::default().find_dups.include_subfolders, "Find duplicates includes subfolders by default");
+        assert!(Settings::default().standardize_extensions, "standard extensions are on by default");
+        assert!(text.contains("standardize_extensions = true"));
         assert_eq!(Settings::from_ini(&text), Settings::default());
         assert!(!Settings::from_ini("[General]\nlast_folder = D:\\Pictures\n").check_for_duplicates);
         assert!(Settings::from_ini("[Output]\ncheck_for_duplicates = true\n").check_for_duplicates);
@@ -2497,6 +2515,19 @@ mod tests {
         s.keep_original_dates = true;
         assert!(Settings::from_ini(&s.to_ini()).keep_original_dates);
         assert!(s.to_ini().contains("keep_original_dates = true"));
+    }
+
+    #[test]
+    fn standardize_extensions_ini_default_and_override() {
+        assert!(Settings::default().standardize_extensions, "standard extensions are on by default");
+        assert!(Settings::from_ini("[General]\nlast_folder = D:\\Pictures\n").standardize_extensions);
+        assert!(!Settings::from_ini("[General]\nstandardize_extensions = false\n").standardize_extensions);
+        let mut s = Settings::default();
+        s.standardize_extensions = false;
+        assert!(!Settings::from_ini(&s.to_ini()).standardize_extensions);
+        s.standardize_extensions = true;
+        assert!(Settings::from_ini(&s.to_ini()).standardize_extensions);
+        assert!(s.to_ini().contains("standardize_extensions = true"));
     }
 
     #[test]

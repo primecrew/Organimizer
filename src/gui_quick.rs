@@ -109,13 +109,14 @@ impl App {
 
     fn quick_signature(&self) -> String {
         format!(
-            "{}|{:?}|{:?}|{:?}|{}|{}|{:?}",
+            "{}|{:?}|{:?}|{:?}|{}|{}|{}|{:?}",
             self.quick_scan_sig(),
             self.s.quick.prefix,
             self.s.quick.template,
             self.s.quick.counter,
             self.s.quick.fallback.key(),
             self.s.quick.check_for_duplicates,
+            self.s.standardize_extensions,
             self.s.date.order
         )
     }
@@ -230,6 +231,7 @@ impl App {
         let recursive = self.s.quick.include_subfolders;
         let settings = self.s.quick.clone();
         let date = self.s.quick.date_config(self.s.date.order);
+        let standardize_extensions = self.s.standardize_extensions;
         let scan_sig = self.quick_scan_sig();
         let cached = self.quick.scan_cache.clone().filter(|c| c.sig == scan_sig);
         self.quick.plan_sig = self.quick_signature();
@@ -272,7 +274,7 @@ impl App {
                 Vec::new()
             };
             let mut t = Ticker::new();
-            let mut plan = build_plan(&root, &sc.files, &folder_list, &settings, &date, &cancel, &mut |i, n| {
+            let mut plan = build_plan(&root, &sc.files, &folder_list, &settings, &date, standardize_extensions, &cancel, &mut |i, n| {
                 if t.due() {
                     let _ = tx.send(QuickMsg::Progress {
                         text: format!("Planning {i} / {n}"),

@@ -177,11 +177,19 @@ pub struct PlanOptions {
     /// Move files into `Month YYYY` folders (v1 behaviour). When false the
     /// files stay in their folder and only the rename rules apply.
     pub sort_into_folders: bool,
+    /// 3.1.10: change JPEG aliases (and `.JPG`) to `.jpg`, and `.mpeg` /
+    /// `.mpe` (and `.MPG`) to `.mpg`. On by default. Not a rename rule.
+    pub standardize_extensions: bool,
 }
 
 impl Default for PlanOptions {
     fn default() -> Self {
-        PlanOptions { template: DEFAULT_TEMPLATE.to_string(), date: DateConfig::default(), sort_into_folders: true }
+        PlanOptions {
+            template: DEFAULT_TEMPLATE.to_string(),
+            date: DateConfig::default(),
+            sort_into_folders: true,
+            standardize_extensions: true,
+        }
     }
 }
 
@@ -435,6 +443,50 @@ pub fn split_name(name: &str) -> (&str, &str) {
     }
 }
 
+/// Preferred lowercase extension (no dot) for a JPEG or MPEG-1 alias.
+///
+/// `.jpeg` / `.jfif` / `.jpe` / `.jif` / `.jfi` / `.JPG` / `.JPEG` → `jpg`.
+/// `.mpeg` / `.mpe` / `.MPG` → `mpg`. Other types, including `.mp4`,
+/// `.m2ts`, `.ts` and `.m2v`, are left alone (`None`).
+pub fn standard_extension(ext: &str) -> Option<&'static str> {
+    match ext.trim_start_matches('.').to_ascii_lowercase().as_str() {
+        "jpg" | "jpeg" | "jfif" | "jpe" | "jif" | "jfi" => Some("jpg"),
+        "mpg" | "mpeg" | "mpe" => Some("mpg"),
+        _ => None,
+    }
+}
+
+/// If `name`'s extension should be standardized, the name with the
+/// standard lowercase extension (`.jpg` or `.mpg`). `None` when the
+/// name already has that exact extension, or is not an alias.
+pub fn standardized_file_name(name: &str) -> Option<String> {
+    let (stem, ext) = split_name(name);
+    let pref = standard_extension(ext)?;
+    let new_ext = format!(".{pref}");
+    if ext == new_ext {
+        return None;
+    }
+    Some(format!("{stem}{new_ext}"))
+}
+
+/// Apply [`standardized_file_name`] to a plan item and note the change.
+/// Returns true when `new_name` changed.
+pub fn apply_standard_extension(item: &mut PlanItem) -> bool {
+    if item.is_dir {
+        return false;
+    }
+    let Some(new) = standardized_file_name(&item.new_name) else {
+        return false;
+    };
+    let (_, old_ext) = split_name(&item.new_name);
+    let (_, new_ext) = split_name(&new);
+    if !item.warnings.iter().any(|w| w.starts_with("Extension changes from")) {
+        item.warnings.push(format!("Extension changes from {old_ext} to {new_ext}"));
+    }
+    item.new_name = new;
+    true
+}
+
 pub(crate) fn key(p: &Path) -> String {
     // Windows file systems are case-insensitive.
     p.to_string_lossy().to_lowercase()
@@ -539,6 +591,16 @@ pub fn build_plan(
                 break;
             }
             st.process(&mut item, &ctx);
+        }
+
+        // Preference (not a rule): still runs when there are no rename
+        // rules and when month-folder sorting is off.
+        if options.standardize_extensions
+            && !matches!(item.status, Status::Error(_) | Status::NoDate)
+            && apply_standard_extension(&mut item)
+            && matches!(item.status, Status::Unchanged | Status::AlreadySorted)
+        {
+            item.status = Status::Move;
         }
 
         if item.status == Status::Move {
@@ -695,4 +757,123 @@ mod tests {
         let i = plan.items.iter().find(|i| i.source.ends_with("IMG_20200101_000000.jpg")).unwrap();
         assert_eq!(i.dest_path, r.join("January 2020").join("IMG_20200101_000000.jpg"));
     }
+
+
+    #[test]
+    fn standard_extension_maps_jpeg_and_mpeg_aliases_only() {
+        assert_eq!(standard_extension("jpeg"), Some("jpg"));
+        assert_eq!(standard_extension(".JFIF"), Some("jpg"));
+        assert_eq!(standard_extension("JPE"), Some("jpg"));
+        assert_eq!(standard_extension("jif"), Some("jpg"));
+        assert_eq!(standard_extension("jfi"), Some("jpg"));
+        assert_eq!(standard_extension("JPG"), Some("jpg"));
+        assert_eq!(standard_extension(".jpg"), Some("jpg"));
+        assert_eq!(standard_extension("mpeg"), Some("mpg"));
+        assert_eq!(standard_extension(".MPE"), Some("mpg"));
+        assert_eq!(standard_extension("MPG"), Some("mpg"));
+        assert_eq!(standard_extension("mpg"), Some("mpg"));
+        for leave in ["mp4", "m2ts", "ts", "m2v", "png", "mov", "mkv", "heic", "txt"] {
+            assert_eq!(standard_extension(leave), None, "{leave}");
+        }
+        assert_eq!(standardized_file_name("Holiday.JPEG"), Some("Holiday.jpg".into()));
+        assert_eq!(standardized_file_name("clip.MPEG"), Some("clip.mpg".into()));
+        assert_eq!(standardized_file_name("Photo.JPG"), Some("Photo.jpg".into()));
+        assert_eq!(standardized_file_name("already.jpg"), None);
+        assert_eq!(standardized_file_name("already.mpg"), None);
+        assert_eq!(standardized_file_name("movie.mp4"), None);
+    }
+
+    fn rename_only() -> PlanOptions {
+        PlanOptions { sort_into_folders: false, ..mod_opts() }
+    }
+
+    #[test]
+    fn standardize_jpeg_aliases_and_uppercase_jpg_in_place() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        touch(&r.join("a.jpeg"), MAR_2024);
+        touch(&r.join("b.JFIF"), MAR_2024);
+        touch(&r.join("c.jpe"), MAR_2024);
+        touch(&r.join("d.jif"), MAR_2024);
+        touch(&r.join("e.jfi"), MAR_2024);
+        touch(&r.join("Photo.JPG"), MAR_2024);
+        touch(&r.join("keep.jpg"), MAR_2024);
+        let plan = plan_for(r, &rename_only());
+        let fin = |n: &str| {
+            plan.items.iter().find(|i| i.source.ends_with(n)).unwrap()
+        };
+        for (src, dest) in [
+            ("a.jpeg", "a.jpg"),
+            ("b.JFIF", "b.jpg"),
+            ("c.jpe", "c.jpg"),
+            ("d.jif", "d.jpg"),
+            ("e.jfi", "e.jpg"),
+            ("Photo.JPG", "Photo.jpg"),
+        ] {
+            let it = fin(src);
+            assert_eq!(it.status, Status::Move, "{src}");
+            assert_eq!(it.final_name(), dest, "{src}");
+            assert_eq!(it.dest_dir, r);
+            assert!(it.warnings.iter().any(|w| w.contains("Extension changes from")), "{src}: {:?}", it.warnings);
+        }
+        let keep = fin("keep.jpg");
+        assert_eq!(keep.status, Status::Unchanged);
+        assert_eq!(keep.final_name(), "keep.jpg");
+    }
+
+    #[test]
+    fn standardize_mpeg_aliases_not_other_video() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        touch(&r.join("show.mpeg"), MAR_2024);
+        touch(&r.join("clip.MPE"), MAR_2024);
+        touch(&r.join("old.MPG"), MAR_2024);
+        touch(&r.join("ok.mpg"), MAR_2024);
+        touch(&r.join("movie.mp4"), MAR_2024);
+        touch(&r.join("tape.m2ts"), MAR_2024);
+        let plan = plan_for(r, &rename_only());
+        let fin = |n: &str| plan.items.iter().find(|i| i.source.ends_with(n)).unwrap();
+        assert_eq!(fin("show.mpeg").final_name(), "show.mpg");
+        assert_eq!(fin("clip.MPE").final_name(), "clip.mpg");
+        assert_eq!(fin("old.MPG").final_name(), "old.mpg");
+        assert_eq!(fin("ok.mpg").status, Status::Unchanged);
+        assert_eq!(fin("movie.mp4").status, Status::Unchanged);
+        assert_eq!(fin("tape.m2ts").status, Status::Unchanged);
+        let off = PlanOptions { standardize_extensions: false, sort_into_folders: false, ..mod_opts() };
+        let plan_off = plan_for(r, &off);
+        let off_n = |n: &str| plan_off.items.iter().find(|i| i.source.ends_with(n)).unwrap();
+        assert_eq!(off_n("show.mpeg").status, Status::Unchanged);
+        assert_eq!(off_n("old.MPG").status, Status::Unchanged);
+        assert_eq!(off_n("clip.MPE").final_name(), "clip.MPE");
+    }
+
+    #[test]
+    fn standardize_collision_uses_suffix_and_undo_restores_original_extension() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        // same bytes length not required; contents distinguish them
+        touch(&r.join("a.jpg"), MAR_2024);
+        fs::write(r.join("a.jpeg"), b"the jpeg alias").unwrap();
+        let t = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(MAR_2024);
+        fs::File::options().write(true).open(r.join("a.jpeg")).unwrap().set_modified(t).unwrap();
+        let plan = plan_for(r, &rename_only());
+        let jpeg = plan.items.iter().find(|i| i.source.ends_with("a.jpeg")).unwrap();
+        assert_eq!(jpeg.final_name(), "a (1).jpg", "existing a.jpg is not overwritten");
+        assert!(jpeg.renamed_for_collision);
+        let jpg = plan.items.iter().find(|i| i.source.ends_with("a.jpg")).unwrap();
+        assert_eq!(jpg.status, Status::Unchanged);
+
+        let rep = crate::ops::execute(&plan, &AtomicBool::new(false), &mut |_, _, _| {});
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        assert_eq!(fs::read(r.join("a.jpg")).unwrap(), r.join("a.jpg").to_string_lossy().as_bytes());
+        assert_eq!(fs::read_to_string(r.join("a (1).jpg")).unwrap(), "the jpeg alias");
+        assert!(!r.join("a.jpeg").exists());
+        let u = crate::ops::undo(rep.undo_log.as_ref().unwrap(), &mut |_, _| {});
+        assert!(u.errors.is_empty(), "{:?}", u.errors);
+        assert!(r.join("a.jpeg").exists(), "undo restores the original extension");
+        assert_eq!(fs::read_to_string(r.join("a.jpeg")).unwrap(), "the jpeg alias");
+        assert_eq!(fs::read(r.join("a.jpg")).unwrap(), r.join("a.jpg").to_string_lossy().as_bytes());
+        assert!(!r.join("a (1).jpg").exists());
+    }
 }
+

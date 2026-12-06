@@ -18,6 +18,7 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 - **Check for duplicates** on Organize, in the Source step next to Include subfolders (off by default). Leave extras in place or move them to `_Duplicates`. Nothing is deleted; Undo restores moves. See [Organize](organize.md#check-for-duplicates-optional).
 - **Check for duplicates** on Quick rename (3.1.9, same place, its own off-by-default setting). Leave in place still applies the planned new name and only flags the extra; or move it to `_Duplicates` in the source folder. See [Quick rename](quick-rename.md#check-for-duplicates-optional).
 - **Find duplicates…** under Tools (3.1.9): scan a folder for exact duplicate photos and videos. Leave in place is report only; or move extras to `_Duplicates`. See [Find duplicates](find-duplicates.md).
+- **Use standard extensions** (3.1.10, Tools › Options › File names, on by default): `.jpeg` / `.jfif` / etc. become `.jpg`, and `.mpeg` / `.mpe` become `.mpg` (uppercase `.JPG` / `.JPEG` / `.MPG` become lowercase). Not a rename rule. See [Options](options.md#file-names).
 
 ![The Organimizer main window on the Organize tab. The header shows the app icon, name and version. Step 1 has a folder path, Browse and Recent. Step 2 lists rename rules with Add rule and a preset box. Step 3 has Sort into date folders switched on. The preview table is empty below.](images/main-window.png)
 

@@ -6,7 +6,7 @@
 
 **Tools › Options…** (or an **Options…** button on the Organize tab) opens the Options window. Appearance applies at once. Everything else needs **Save**. **Close** or Esc discards unsaved changes. Save is disabled while Apply or Undo is running.
 
-![The Options window, with Appearance at the top (theme and text size), then Updates, File dates, file types, TMDB lookup and date-detection priority, and Save / Close at the bottom.](images/options.png)
+![The Options window, with Appearance at the top (theme and text size), then Updates, File dates, File names, file types, TMDB lookup and date-detection priority, and Save / Close at the bottom.](images/options.png)
 
 ### Appearance
 
@@ -39,8 +39,19 @@ Off: dates are left as the file system sets them (the previous behaviour).
 
 **NTFS, exFAT and FAT.** On NTFS, Windows stores a true Created, Modified and Accessed time (last-access updates may be delayed or turned off). exFAT also stores all three, but with coarser precision. FAT / FAT32 store creation to about 10 ms, modification to a 2-second step, and accessed as a *date only*. A cross-drive move from NTFS to a FAT volume can therefore lose sub-second (or, for Accessed, time-of-day) precision even when this option is on.
 
+### File names
 
-The editable extension list for images, videos and the other groups, comma-separated, case-insensitive. **Reset to defaults** restores the built-in list. Protected types you type by mistake are ignored, listed in amber, and never touched.
+**Use standard extensions: .jpeg/.jfif/etc. to .jpg, .mpeg/.mpe to .mpg** (on by default) is a global preference, not a rename rule. When it is on, any operation that moves or renames a photo or an MPEG-1 video — Organize, Quick rename and Game Screenshots — plans the destination name with a standard lowercase extension:
+
+- `.jpeg`, `.jfif`, `.jpe`, `.jif` and `.jfi` (any case, including `.JPG` and `.JPEG`) become `.jpg`.
+- `.mpeg` and `.mpe` (any case, including `.MPG`) become `.mpg`.
+- Other video types such as `.mp4`, `.m2ts`, `.ts` and `.m2v` are left alone.
+
+Only the extension is changed; the file itself is not re-encoded. The preview shows the change like any other rename. Existing files are never overwritten (` (n)` is added if the name is taken). Undo restores the original name and extension. Organize still applies this when there are no rename rules and when files stay in their current folder. Turn the option off to keep the original extensions.
+
+### File types
+
+The editable extension list for images, videos and the other groups, comma-separated, case-insensitive. **Reset to defaults** restores the built-in list. Protected types you type by mistake are ignored, listed in amber, and never touched. JPEG aliases (`.jfif`, `.jfi`, `.jif`, `.jpe`) and `.mpe` are recognized as images and videos.
 
 **Custom file types** are the extensions used when File types is set to *Custom list*.
 

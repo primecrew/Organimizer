@@ -627,6 +627,11 @@ mod tests {
         assert!(is_newer(Version::new(3, 0, 10), cur));
         assert!(is_newer(Version::new(3, 1, 0), cur));
         assert!(is_newer(Version::new(4, 0, 0), cur));
+        // Numeric, not string: 3.1.10 is newer than 3.1.9 (not "10" < "9").
+        assert!(is_newer(Version::new(3, 1, 10), Version::new(3, 1, 9)));
+        assert!(!is_newer(Version::new(3, 1, 9), Version::new(3, 1, 10)));
+        assert_eq!(parse_tag("v3.1.10"), Some(Version::new(3, 1, 10)));
+        assert_eq!(parse_tag("v3.1.9"), Some(Version::new(3, 1, 9)));
         let photosorter = parse_latest_release(
             r#"{"tag_name":"v2.0.5","name":"PhotoSorter 2.0.5","draft":false,"prerelease":false,"assets":[]}"#,
         )

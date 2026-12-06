@@ -8,9 +8,9 @@ use crate::blacklist::Blacklist;
 use crate::filetypes::{self, Filter};
 
 /// Default extension list (images, camera RAW, videos).
-pub const DEFAULT_EXTENSIONS: &str = "png, jpg, jpeg, gif, bmp, webp, tif, tiff, heic, heif, \
+pub const DEFAULT_EXTENSIONS: &str = "png, jpg, jpeg, jpe, jfif, jfi, jif, gif, bmp, webp, tif, tiff, heic, heif, \
 cr2, nef, arw, dng, \
-mp4, mov, m4v, avi, mkv, wmv, webm, mpg, mpeg, mts, m2ts, 3gp";
+mp4, mov, m4v, avi, mkv, wmv, webm, mpg, mpeg, mpe, mts, m2ts, 3gp";
 
 /// v1 default list (images only); kept for reference / tests.
 pub const V1_DEFAULT_EXTENSIONS: &str = "png, jpg, jpeg, gif, bmp, webp, tif, tiff, heic";
@@ -20,11 +20,11 @@ pub const V1_DEFAULT_EXTENSIONS: &str = "png, jpg, jpeg, gif, bmp, webp, tif, ti
 /// documents...) is never scanned, moved or renamed.
 pub const MEDIA_EXTENSIONS: &[&str] = &[
     // images
-    "png", "jpg", "jpeg", "jpe", "jfif", "gif", "bmp", "webp", "tif", "tiff", "heic", "heif", "avif", "jxl",
+    "png", "jpg", "jpeg", "jpe", "jfif", "jfi", "jif", "gif", "bmp", "webp", "tif", "tiff", "heic", "heif", "avif", "jxl",
     // camera RAW
     "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "dng", "orf", "rw2", "raf", "pef", "srw", "x3f", "3fr",
     "erf", "kdc", "mrw", "rwl", "iiq", "raw", // video
-    "mp4", "mov", "m4v", "avi", "mkv", "wmv", "webm", "mpg", "mpeg", "mts", "m2ts", "3gp", "3g2", "flv", "vob",
+    "mp4", "mov", "m4v", "avi", "mkv", "wmv", "webm", "mpg", "mpeg", "mpe", "mts", "m2ts", "3gp", "3g2", "flv", "vob",
 ];
 
 pub fn is_media_extension(ext: &str) -> bool {
@@ -59,7 +59,7 @@ pub fn parse_extensions(s: &str) -> Vec<String> {
 }
 
 /// Short one-line description of a user-entered extension list for the main
-/// window, e.g. `"26 image & video types"` or
+/// window, e.g. `"31 image & video types"` or
 /// `"3 image & video types, 2 ignored (not image/video)"`. Reports what
 /// [`parse_extensions`] will actually use (including the fallback to the
 /// defaults when nothing usable was entered).
@@ -196,7 +196,7 @@ mod tests {
     fn ext_parsing() {
         assert_eq!(parse_extensions("PNG, .jpg;*.Tiff  heic"), vec!["heic", "jpg", "png", "tiff"]);
         // v2: the default list also covers RAW and video formats
-        assert_eq!(parse_extensions("").len(), 26);
+        assert_eq!(parse_extensions("").len(), 31);
         assert_eq!(parse_extensions(V1_DEFAULT_EXTENSIONS).len(), 9);
         assert!(has_extension(Path::new("a/B.JPG"), &parse_extensions("jpg")));
         assert!(!has_extension(Path::new("a/B.jpg.txt"), &parse_extensions("jpg")));
@@ -228,14 +228,18 @@ mod tests {
 
     #[test]
     fn extension_summary_counts_effective_types() {
-        assert_eq!(parse_extensions(DEFAULT_EXTENSIONS).len(), 26);
-        assert_eq!(extension_summary(DEFAULT_EXTENSIONS), "26 image & video types");
+        assert_eq!(parse_extensions(DEFAULT_EXTENSIONS).len(), 31);
+        assert_eq!(extension_summary(DEFAULT_EXTENSIONS), "31 image & video types");
+        for e in ["jfif", "jfi", "jif", "jpe", "jpeg", "mpe", "mpeg", "mpg"] {
+            assert!(is_media_extension(e), "{e}");
+            assert!(parse_extensions(DEFAULT_EXTENSIONS).iter().any(|x| x == e), "{e} in defaults");
+        }
         assert_eq!(extension_summary("jpg"), "1 image & video type");
         assert_eq!(extension_summary("jpg, .PNG; mp4, jpg"), "3 image & video types");
         assert_eq!(extension_summary("jpg, txt, pdf"), "1 image & video type, 2 ignored (not image/video)");
         // nothing usable -> the defaults are used, and the summary says so
-        assert_eq!(extension_summary(""), "26 default image & video types");
-        assert_eq!(extension_summary("txt, exe"), "26 default image & video types (2 ignored: not image/video)");
+        assert_eq!(extension_summary(""), "31 default image & video types");
+        assert_eq!(extension_summary("txt, exe"), "31 default image & video types (2 ignored: not image/video)");
     }
 
     #[test]

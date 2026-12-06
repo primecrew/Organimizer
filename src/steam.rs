@@ -99,6 +99,8 @@ pub struct FolderOptions {
     pub filename_template: String,
     /// Folder template (`{/}` or `\` between levels). Empty = no subfolders.
     pub folder_template: String,
+    /// 3.1.10: change JPEG aliases (and `.JPG`) to `.jpg`. On by default.
+    pub standardize_extensions: bool,
 }
 
 impl Default for FolderOptions {
@@ -113,6 +115,7 @@ impl Default for FolderOptions {
             month_folder: false,
             filename_template: DEFAULT_FILENAME_TEMPLATE.to_string(),
             folder_template: DEFAULT_FOLDER_TEMPLATE.to_string(),
+            standardize_extensions: true,
         }
     }
 }
@@ -333,8 +336,13 @@ pub fn build_plan(root: &Path, rows: &[Row], opts: &FolderOptions) -> Plan {
         let dir = dest_dir(root, &r.shot, &r.game, opts, &r.source);
         let mut n = start + 1;
         let (dest, used_n, name) = loop {
+            let ext = if opts.standardize_extensions {
+                crate::plan::standard_extension(&r.shot.ext).unwrap_or(r.shot.ext.as_str()).to_string()
+            } else {
+                r.shot.ext.clone()
+            };
             let mut name =
-                output_file_name_with(&opts.filename_template, &r.game, r.shot.app_id, r.shot.taken, n, &r.shot.ext);
+                output_file_name_with(&opts.filename_template, &r.game, r.shot.app_id, r.shot.taken, n, &ext);
             let (p, collided) = unique_dest_for(&dir, &name, &reserved, Some(&r.source));
             // unique_dest_for may add " (1)"; we never want that — bump n instead.
             if collided || reserved.contains(&crate::plan::key(&p)) {

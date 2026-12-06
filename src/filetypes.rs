@@ -90,12 +90,12 @@ impl TypeGroup {
 }
 
 pub const IMAGE_EXTS: &[&str] = &[
-    "png", "jpg", "jpeg", "jpe", "jfif", "gif", "bmp", "webp", "tif", "tiff", "heic", "heif", "avif", "jxl", "cr2",
+    "png", "jpg", "jpeg", "jpe", "jfif", "jfi", "jif", "gif", "bmp", "webp", "tif", "tiff", "heic", "heif", "avif", "jxl", "cr2",
     "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "dng", "orf", "rw2", "raf", "pef", "srw", "x3f", "3fr", "erf",
     "kdc", "mrw", "rwl", "iiq", "raw", "psd", "svg", "ico",
 ];
 pub const VIDEO_EXTS: &[&str] = &[
-    "mp4", "mov", "m4v", "avi", "mkv", "wmv", "webm", "mpg", "mpeg", "mts", "m2ts", "ts", "3gp", "3g2", "flv", "vob",
+    "mp4", "mov", "m4v", "avi", "mkv", "wmv", "webm", "mpg", "mpeg", "mpe", "mts", "m2ts", "ts", "3gp", "3g2", "flv", "vob",
     "ogv", "divx", "xvid", "rmvb", "asf",
 ];
 pub const AUDIO_EXTS: &[&str] = &[
