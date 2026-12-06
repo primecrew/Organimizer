@@ -4,6 +4,28 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.1.12 – UI layout polish (branch `v3-organimizer`, pre-release)
+- **Organize** setup panel (steps 1–3) grows with the rules list so the
+  Output folder stays visible, up to a cap that leaves room for the
+  preview. You no longer need to drag the splitter after adding rules.
+  A height you do drag is still remembered. Reset window layout returns
+  to automatic sizing.
+- **Find duplicates:** the scan summary is two short wrapping lines
+  instead of one tight paragraph. The window’s size and position are
+  saved in Organimizer.ini under `[FindDuplicates]` when **Remember
+  window position and layout** is on, and cleared by Reset window layout.
+- **Quick rename:** the New name column starts wider (it uses the leftover
+  table width), stays resizable, and shows the full name on hover.
+- **Options:** a tighter layout, with File dates beside File names and
+  TMDB beside Date detection when the window is wide enough, so those
+  groups need less scrolling. On a narrow window the groups still stack.
+- Clipped-text pass at the 760×480 minimum and 1280×900 default: wrapping
+  on the Organize source and Apply rows, the top tab bar, and the preview
+  filter row, so labels stay readable without changing behaviour.
+- This is a pre-release on `v3-organimizer`. The Latest GitHub release
+  remains 3.1.11. `master` is unchanged. No OpenSubtitles support in
+  this release.
+
 ## 3.1.11 – Official release of 3.1.9–3.1.10
 - Official Latest release of the 3.1.9 and 3.1.10 features: **Check for
   duplicates** on Quick rename, **Tools › Find duplicates…**, **Use

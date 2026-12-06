@@ -254,7 +254,7 @@ impl App {
                         format!("No exact duplicates in {files} photo/video file(s) across {dirs} folder(s).")
                     } else {
                         format!(
-                            "{} in {files} photo/video file(s) across {dirs} folder(s). Leave extras in place (report only) or move them to _Duplicates. Nothing is deleted.",
+                            "{} among {files} files in {dirs} folders.\nLeave extras in place (report only) or move them to _Duplicates. Nothing is deleted.",
                             organimizer::duplicates::DuplicateSummary {
                                 groups: 0,
                                 extras: c.duplicates,
@@ -299,15 +299,36 @@ impl App {
         let mut open = self.find_dups.open;
         let fs = self.s.font_size;
         let busy = self.find_dups.busy();
-        egui::Window::new("Find duplicates")
+        let def_pos = [fs * 8.0, fs * 7.0];
+        let def_size = [fs * 56.0, fs * 40.0];
+        let min_size = [fs * 36.0, fs * 24.0];
+        let pos = if self.s.remember_layout {
+            match (self.s.find_dups.window_x, self.s.find_dups.window_y) {
+                (Some(x), Some(y)) => [x as f32, y as f32],
+                _ => def_pos,
+            }
+        } else {
+            def_pos
+        };
+        let size = if self.s.remember_layout {
+            match (self.s.find_dups.window_w, self.s.find_dups.window_h) {
+                (Some(w), Some(h)) => [w as f32, h as f32],
+                _ => def_size,
+            }
+        } else {
+            def_size
+        };
+        let size = [size[0].max(min_size[0]), size[1].max(min_size[1])];
+        let shown = egui::Window::new("Find duplicates")
+            .id(egui::Id::unique(("find-dups", self.layout_gen)))
             .open(&mut open)
             .resizable(true)
-            .default_pos([fs * 8.0, fs * 7.0])
-            .default_size([fs * 56.0, fs * 40.0])
-            .min_size([fs * 36.0, fs * 24.0])
+            .default_pos(pos)
+            .default_size(size)
+            .min_size(min_size)
             .show(ctx, |ui| {
                 ui.add_enabled_ui(!busy, |ui| {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if ui.button("📂 Browse…").clicked() {
                             self.find_dups_browse();
                         }
@@ -317,7 +338,7 @@ impl App {
                                 .desired_width((ui.available_width() - fs * 12.0).max(80.0)),
                         );
                     });
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if ui
                             .checkbox(&mut self.s.find_dups.include_subfolders, "Include subfolders")
                             .on_hover_text("On by default: also scan every folder below the one you chose.")
@@ -345,7 +366,7 @@ impl App {
                 if busy {
                     ui.add(egui::ProgressBar::new(self.find_dups.progress.1).text(&self.find_dups.progress.0));
                 }
-                ui.label(RichText::new(&self.find_dups.status).small());
+                ui.add(egui::Label::new(RichText::new(&self.find_dups.status).small()).wrap());
                 for (p, e) in self.find_dups.scan_errors.iter().take(6) {
                     ui.label(RichText::new(format!("{}: {e}", p.display())).color(amber()).small());
                 }
@@ -401,6 +422,17 @@ impl App {
                     }
                 });
             });
+        if self.s.remember_layout {
+            if let Some(inner) = shown {
+                let r = inner.response.rect;
+                if r.width() >= 80.0 && r.height() >= 80.0 {
+                    self.s.find_dups.window_x = Some(r.min.x.round() as i32);
+                    self.s.find_dups.window_y = Some(r.min.y.round() as i32);
+                    self.s.find_dups.window_w = Some(r.width().round() as i32);
+                    self.s.find_dups.window_h = Some(r.height().round() as i32);
+                }
+            }
+        }
         self.find_dups.open = open;
     }
 

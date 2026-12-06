@@ -187,11 +187,24 @@ pub struct FindDupSettings {
     pub source: String,
     /// Default true (unlike Organize / Quick rename).
     pub include_subfolders: bool,
+    /// Remembered Find duplicates window geometry (logical pixels), used
+    /// only when [Window] remember_layout is on. None = the built-in default.
+    pub window_x: Option<i32>,
+    pub window_y: Option<i32>,
+    pub window_w: Option<i32>,
+    pub window_h: Option<i32>,
 }
 
 impl Default for FindDupSettings {
     fn default() -> Self {
-        FindDupSettings { source: String::new(), include_subfolders: true }
+        FindDupSettings {
+            source: String::new(),
+            include_subfolders: true,
+            window_x: None,
+            window_y: None,
+            window_w: None,
+            window_h: None,
+        }
     }
 }
 
@@ -747,6 +760,18 @@ impl Settings {
         if let Some(v) = fget("include_subfolders").and_then(parse_bool) {
             s.find_dups.include_subfolders = v;
         }
+        if let Some(v) = fget("x").and_then(|v| crate::window_state::parse_num(v, -100_000.0, 100_000.0)) {
+            s.find_dups.window_x = Some(v.round() as i32);
+        }
+        if let Some(v) = fget("y").and_then(|v| crate::window_state::parse_num(v, -100_000.0, 100_000.0)) {
+            s.find_dups.window_y = Some(v.round() as i32);
+        }
+        if let Some(v) = fget("width").and_then(|v| crate::window_state::parse_num(v, 200.0, 10_000.0)) {
+            s.find_dups.window_w = Some(v.round() as i32);
+        }
+        if let Some(v) = fget("height").and_then(|v| crate::window_state::parse_num(v, 150.0, 10_000.0)) {
+            s.find_dups.window_h = Some(v.round() as i32);
+        }
         if let Some(v) = get("window", "mode").filter(|v| matches!(*v, "organize" | "plex" | "games" | "quick")) {
             s.mode = v.to_string();
         }
@@ -759,6 +784,10 @@ impl Settings {
             s.window_height = crate::window_state::DEFAULT_SIZE[1];
             s.layout = WindowLayout::default();
             s.mode = "organize".into();
+            s.find_dups.window_x = None;
+            s.find_dups.window_y = None;
+            s.find_dups.window_w = None;
+            s.find_dups.window_h = None;
         }
         if let Some(v) = get("output", "check_for_duplicates").and_then(parse_bool) {
             s.check_for_duplicates = v;
@@ -937,6 +966,7 @@ impl Settings {
         let (window_width, window_height, layout, mode) = self.layout_for_ini();
         let l = &layout;
         let opt = |v: Option<f32>| v.map(|v| format!("{}", v.round())).unwrap_or_default();
+        let opt_i32 = |v: Option<i32>| v.map(|n| n.to_string()).unwrap_or_default();
         let amb = match self.date.order {
             DateOrder::Us => "us",
             DateOrder::Intl => "intl",
@@ -1379,6 +1409,14 @@ fallback = {quick_fallback}
 source = {find_dups_source}
 ; Also scan subfolders. Allowed: true / false. Default: true
 include_subfolders = {find_dups_sub}
+; Left edge of the Find duplicates window (logical pixels), used only when
+; [Window] remember_layout is true. Empty = the built-in default.
+x = {find_dups_x}
+; Top edge. Empty = the built-in default.
+y = {find_dups_y}
+; Width and height. Empty = the built-in default.
+width = {find_dups_w}
+height = {find_dups_h}
 
 ; ---------------------------------------------------------------------------
 ; Presets: [Preset:Name] sections, saved from the app. Each holds a whole
@@ -1482,6 +1520,10 @@ include_subfolders = {find_dups_sub}
             quick_check_dups = self.quick.check_for_duplicates,
             find_dups_source = one(&self.find_dups.source),
             find_dups_sub = self.find_dups.include_subfolders,
+            find_dups_x = if self.remember_layout { opt_i32(self.find_dups.window_x) } else { String::new() },
+            find_dups_y = if self.remember_layout { opt_i32(self.find_dups.window_y) } else { String::new() },
+            find_dups_w = if self.remember_layout { opt_i32(self.find_dups.window_w) } else { String::new() },
+            find_dups_h = if self.remember_layout { opt_i32(self.find_dups.window_h) } else { String::new() },
             recent_general = recent_ini(&self.recent_folders),
             check_for_updates = self.check_for_updates,
             last_update_check = one(&self.last_update_check),
@@ -1886,6 +1928,35 @@ mod tests {
         let fd = Settings::from_ini("[FindDuplicates]\ninclude_subfolders = false\nsource = D:\\Inbox\n");
         assert!(!fd.find_dups.include_subfolders);
         assert_eq!(fd.find_dups.source, r"D:\Inbox");
+        assert_eq!(fd.find_dups.window_x, None);
+        assert_eq!(fd.find_dups.window_w, None);
+
+        let geom = Settings::from_ini(
+            "[Window]\nremember_layout = true\n[FindDuplicates]\nx = 80\ny = 60\nwidth = 900\nheight = 640\n",
+        );
+        assert_eq!(geom.find_dups.window_x, Some(80));
+        assert_eq!(geom.find_dups.window_y, Some(60));
+        assert_eq!(geom.find_dups.window_w, Some(900));
+        assert_eq!(geom.find_dups.window_h, Some(640));
+        let mut g = Settings::default();
+        g.find_dups.window_x = Some(80);
+        g.find_dups.window_y = Some(60);
+        g.find_dups.window_w = Some(900);
+        g.find_dups.window_h = Some(640);
+        let geom_txt = g.to_ini();
+        assert!(geom_txt.contains("x = 80"), "{geom_txt}");
+        assert!(geom_txt.contains("width = 900"), "{geom_txt}");
+        let ignored = Settings::from_ini(
+            "[Window]\nremember_layout = false\n[FindDuplicates]\nx = 80\ny = 60\nwidth = 900\nheight = 640\n",
+        );
+        assert_eq!(ignored.find_dups.window_x, None);
+        assert_eq!(ignored.find_dups.window_w, None);
+        let empty_geom = Settings::default().to_ini();
+        assert!(
+            empty_geom.contains("x = \r\n") || empty_geom.contains("x = \n"),
+            "{empty_geom}"
+        );
+
 
         let lines: Vec<&str> = text.lines().collect();
         for (i, l) in lines.iter().enumerate() {

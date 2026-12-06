@@ -688,7 +688,7 @@ impl App {
         let h = self.s.font_size + 16.0;
         egui::Panel::bottom("quick-actions").show(ui, |ui| {
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new("3").strong().color(accent(ui)));
                 if self.quick.moving() {
                     let apply = matches!(self.quick.worker.as_ref().map(|w| w.kind), Some(QuickJob::Apply));
@@ -842,13 +842,13 @@ impl App {
                 .resizable(true)
                 .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                 .column(egui_extras::Column::initial(fs * 14.0).at_least(80.0).clip(true))
-                .column(egui_extras::Column::initial(fs * 14.0).at_least(80.0).clip(true))
+                .column(egui_extras::Column::remainder().at_least(fs * 16.0).clip(true))
                 .column(egui_extras::Column::initial(fs * 10.0).at_least(70.0).clip(true))
                 .column(egui_extras::Column::initial(fs * 7.0).at_least(60.0).clip(true));
             if show_actions {
                 table = table.column(egui_extras::Column::initial(fs * 12.0).at_least(140.0).clip(true));
             }
-            table = table.column(egui_extras::Column::remainder().at_least(60.0).clip(true));
+            table = table.column(egui_extras::Column::initial(fs * 9.0).at_least(60.0).clip(true));
             table
                 .header(fs * 1.6, |mut h| {
                     h.col(|ui| {
@@ -884,7 +884,11 @@ impl App {
                             row.col(|ui| {
                                 let name = it.final_name();
                                 let color = if it.status == Status::Move { accent(ui) } else { ui.visuals().text_color() };
-                                ui.add(egui::Label::new(RichText::new(name).color(color)).truncate());
+                                let mut tip = name.to_string();
+                                if it.renamed_for_collision {
+                                    tip.push_str("\n(renamed to avoid a name clash)");
+                                }
+                                ui.add(egui::Label::new(RichText::new(name).color(color)).truncate()).on_hover_text(tip);
                             });
                             row.col(|ui| {
                                 if let Some(d) = it.date {

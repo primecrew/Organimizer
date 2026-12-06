@@ -335,8 +335,12 @@ pub struct App {
     applied_font: f32,
     /// App icon (same artwork as the exe icon) for the header and About.
     icon_tex: egui::TextureHandle,
-    /// Automatic height of the steps 1–3 panel, decided on the first frame.
+    /// Automatic height of the steps 1–3 panel (grows with the rules list
+    /// until the user drags the splitter).
     setup_default_h: Option<f32>,
+    /// Bumped when the automatic setup-panel height changes so the panel
+    /// remounts at the new default without treating it as a user drag.
+    setup_panel_gen: u32,
     /// 3.0: Organize, Movies & TV, or (3.1.0) Game Screenshots tab.
     mode: Mode,
     plex: v3::PlexState,
@@ -432,6 +436,7 @@ impl App {
             applied_font: 0.0,
             icon_tex: cc.egui_ctx.load_texture("app-icon", icon_image(), egui::TextureOptions::LINEAR),
             setup_default_h: None,
+            setup_panel_gen: 0,
             mode: match s.mode.as_str() {
                 "plex" => Mode::Plex,
                 "games" => Mode::Games,
@@ -586,6 +591,11 @@ impl App {
         (self.s.window_width, self.s.window_height) = (p.size[0], p.size[1]);
         self.layout_gen += 1;
         self.setup_default_h = None;
+        self.setup_panel_gen += 1;
+        self.s.find_dups.window_x = None;
+        self.s.find_dups.window_y = None;
+        self.s.find_dups.window_w = None;
+        self.s.find_dups.window_h = None;
         ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
         ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(p.size[0], p.size[1])));
         if let Some(m) = organimizer::desktop::monitor_work_areas().first() {
@@ -2230,10 +2240,8 @@ impl App {
                         ui.label(RichText::new(about::PRODUCT).heading().strong());
                         ui.label(RichText::new(format!("v{}", about::VERSION)).weak().small());
                     });
-                    ui.label(
-                        RichText::new("Rename & sort files into date folders · organize movies and TV shows for Plex, Jellyfin, and Emby · Steam screenshots · Quick rename")
-                            .weak(),
-                    );
+                    let tagline = "Rename & sort files into date folders · organize movies and TV shows for Plex, Jellyfin, and Emby · Steam screenshots · Quick rename";
+                    ui.add(egui::Label::new(RichText::new(tagline).weak()).truncate()).on_hover_text(tagline);
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     // quick shortcut; Dark / Light / Follow system in Tools > Options
@@ -2327,7 +2335,7 @@ impl App {
     fn action_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         egui::Panel::bottom("actions").show(ui, |ui| {
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new("5").strong().color(accent(ui)));
                 let h = self.s.font_size + 16.0;
                 let kind = self.busy_kind();
@@ -2426,15 +2434,22 @@ impl App {
     /// Steps 1–3 in a resizable, scrollable top area.
     fn setup_panel(&mut self, ui: &mut egui::Ui) {
         let fs = self.s.font_size;
-        // Default (never dragged): at most ~half the window, so the preview
-        // table keeps room (default window 1280x900).
-        // fixed on the first frame so a later window resize is not taken for a drag.
-        let auto_h = *self.setup_default_h.get_or_insert_with(|| (fs * 29.0).min(ui.available_height() * 0.55));
+        // Automatic height (never dragged): fit the source, rules and output
+        // sections so adding rules does not clip Output folder, but leave a
+        // minimum preview area (default window 1280x900). At the 760x480
+        // minimum the panel scrolls rather than eating the preview.
+        let min_preview = (fs * 2.8).max(40.0);
+        let cap = (ui.available_height() - min_preview).max(fs * 8.0);
+        let auto_h = self.setup_default_h.unwrap_or((fs * 29.0).min(cap));
         let default_h = self.s.layout.setup_height.unwrap_or(auto_h);
-        let panel =
-            egui::Panel::top(("setup", self.layout_gen)).resizable(true).default_size(default_h).min_size(fs * 4.0);
+        let panel = egui::Panel::top(("setup", self.layout_gen, self.setup_panel_gen))
+            .resizable(true)
+            .default_size(default_h)
+            .min_size(fs * 4.0);
+        let mut content_h = 0.0f32;
         let r = panel.show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            let out = egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                let y0 = ui.cursor().top();
                 ui.add_space(6.0);
                 let locked = matches!(self.busy_kind(), Some(JobKind::Apply | JobKind::Undo));
                 ui.add_enabled_ui(!locked, |ui| {
@@ -2445,11 +2460,31 @@ impl App {
                     self.output_section(ui);
                 });
                 ui.add_space(6.0);
+                content_h = (ui.cursor().top() - y0).max(ui.min_rect().height());
             });
+            content_h = content_h.max(out.content_size.y);
         });
-        // remember a height the user dragged to (not the automatic default)
         let h = r.response.rect.height().round();
-        if (h - default_h).abs() > 1.5 && h >= 40.0 {
+        if self.s.layout.setup_height.is_none() {
+            // Grow (or shrink) to the content, within the cap. A remount is
+            // not saved as a user drag.
+            // content_size is 0 on the first frame, before the area is laid out.
+            // Rule rows are a reliable floor when content_size under-reports
+            // the Output section on the first pass.
+            let estimated = fs * 29.0 + self.s.rules.len() as f32 * (fs * 2.7 + 10.0);
+            let measured = content_h.max(estimated);
+            if content_h <= 1.0 && self.s.rules.is_empty() {
+                return;
+            }
+            let desired = (measured + 8.0).max(fs * 12.0).min(cap).round();
+            if (desired - auto_h).abs() > 2.0 {
+                self.setup_default_h = Some(desired);
+                self.setup_panel_gen = self.setup_panel_gen.wrapping_add(1);
+            } else if (h - default_h).abs() > 8.0 && h >= 40.0 {
+                // Large mismatch after first layout: the user dragged.
+                self.s.layout.setup_height = Some(h);
+            }
+        } else if (h - default_h).abs() > 1.5 && h >= 40.0 {
             self.s.layout.setup_height = Some(h);
         }
     }
@@ -2464,7 +2499,7 @@ impl App {
         let locked = self.locked();
         egui::Panel::top("mode").show(ui, |ui| {
             ui.add_space(2.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let fs = self.s.font_size;
                 for (m, label, tip) in [
                     (Mode::Organize, "Organize", "Rename files with rules and sort them into date folders"),
@@ -2570,7 +2605,7 @@ impl App {
                     ui.label(RichText::new("Folder does not exist").color(red()).small());
                 }
             }
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut self.s.include_subfolders, "Include subfolders").on_hover_text(
                     "Off (default): only the files directly in this folder. On: also every subfolder; \
                      each folder containing photos/videos gets its own Month YYYY subfolders.",
@@ -3174,7 +3209,7 @@ impl App {
             empty_state(ui, self.run_report.is_some() || self.undo_report.is_some(), !self.rule_errors.is_empty());
             return;
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let r = ui.add(
                 egui::TextEdit::singleline(&mut self.filter_text)
                     .hint_text("Filter by name or path…")
@@ -3846,10 +3881,10 @@ impl App {
         let mut remember_layout = self.s.remember_layout;
         let fs = self.s.font_size;
         let modal = egui::Modal::new(egui::Id::unique("organimizer-options")).show(ctx, |ui| {
-            ui.set_width((fs * 46.0).min(ctx.content_rect().width() - 60.0));
+            ui.set_width((fs * 48.0).min(ctx.content_rect().width() - 40.0).max(fs * 28.0));
             ui.heading("Options");
-            ui.add_space(6.0);
-            let max_h = (ctx.content_rect().height() - fs * 9.0).max(fs * 10.0);
+            ui.add_space(4.0);
+            let max_h = (ctx.content_rect().height() - fs * 5.5).max(fs * 10.0);
             egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
 
                 options_group(ui, "Appearance", |ui| {
@@ -3888,7 +3923,7 @@ impl App {
                         );
                     });
                 });
-                ui.add_space(6.0);
+                ui.add_space(4.0);
 
                 options_group(ui, "Updates", |ui| {
                     ui.checkbox(&mut draft.check_for_updates, "Automatically check for updates")
@@ -3901,8 +3936,9 @@ impl App {
                             .small(),
                     );
                 });
-                ui.add_space(6.0);
+                ui.add_space(4.0);
 
+                options_side_by_side(ui, fs, |ui| {
                 options_group(ui, "File dates", |ui| {
                     keep_dates_checkbox(ui, &mut draft.keep_original_dates);
                     ui.label(
@@ -3913,9 +3949,8 @@ impl App {
                         .small(),
                     );
                 });
-                ui.add_space(6.0);
-
-                options_group(ui, "File names", |ui| {
+                }, |ui| {
+                    options_group(ui, "File names", |ui| {
                     ui.checkbox(
                         &mut draft.standardize_extensions,
                         "Use standard extensions: .jpeg/.jfif/etc. to .jpg, .mpeg/.mpe to .mpg",
@@ -3931,7 +3966,8 @@ impl App {
                         .small(),
                     );
                 });
-                ui.add_space(6.0);
+                });
+                ui.add_space(4.0);
 
                 options_group(ui, "File types", |ui| {
                     ui.label(
@@ -3940,7 +3976,7 @@ impl App {
                     );
                     ui.add(
                         egui::TextEdit::multiline(&mut draft.extensions)
-                            .desired_rows(3)
+                            .desired_rows(1)
                             .desired_width(f32::INFINITY)
                             .hint_text("e.g. jpg, png, heic, mp4"),
                     );
@@ -3963,7 +3999,7 @@ impl App {
                         );
                     }
                 });
-                ui.add_space(6.0);
+                ui.add_space(4.0);
 
                 options_group(ui, "Custom file types", |ui| {
                     ui.label(
@@ -3985,17 +4021,18 @@ impl App {
                         );
                     }
                 });
-                ui.add_space(6.0);
+                ui.add_space(4.0);
 
+                options_side_by_side(ui, fs, |ui| {
                 options_group(ui, "TMDB lookup (Movies & TV tab, optional)", |ui| {
                     ui.checkbox(&mut draft.tmdb_enabled, "Look up movie and TV titles on TMDB (needs internet)")
                         .on_hover_text("Off: everything is worked out offline from file and folder names");
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label("Your TMDB key");
                         ui.add(
                             egui::TextEdit::singleline(&mut draft.tmdb_key)
                                 .password(!draft.show_key)
-                                .desired_width(fs * 22.0)
+                                .desired_width((ui.available_width() - fs * 8.0).max(fs * 8.0))
                                 .hint_text("API Read Access Token or API key"),
                         );
                         ui.checkbox(&mut draft.show_key, "Show");
@@ -4039,8 +4076,7 @@ impl App {
                         .small(),
                     );
                 });
-                ui.add_space(6.0);
-
+                }, |ui| {
                 options_group(ui, "Date detection", |ui| {
                     ui.label("Auto priority — used when Date source is “Auto”, and by the “Insert date” rule. First match wins; untick to skip a source.");
                     let n = draft.order_ui.len();
@@ -4066,6 +4102,8 @@ impl App {
                     if let Some((a, b)) = swap {
                         draft.order_ui.swap(a, b);
                     }
+                });
+
                 });
 
             });
@@ -4587,12 +4625,42 @@ impl App {
     }
 }
 
+/// Two equal columns when the Options window is wide enough; otherwise
+/// the sections stack in the same order (left, then right).
+fn options_side_by_side(
+    ui: &mut egui::Ui,
+    fs: f32,
+    left: impl FnOnce(&mut egui::Ui),
+    right: impl FnOnce(&mut egui::Ui),
+) {
+    let wide = ui.available_width() >= fs * 40.0;
+    if wide {
+        let gap = 8.0;
+        let w = ((ui.available_width() - gap) / 2.0).max(fs * 16.0);
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(w);
+                left(ui);
+            });
+            ui.add_space(gap);
+            ui.vertical(|ui| {
+                ui.set_width(w);
+                right(ui);
+            });
+        });
+    } else {
+        left(ui);
+        ui.add_space(4.0);
+        right(ui);
+    }
+}
+
 fn options_group(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
         .fill(ui.visuals().faint_bg_color)
         .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
         .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(10, 8))
+        .inner_margin(Margin::symmetric(8, 6))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new(title).strong().color(accent(ui)));

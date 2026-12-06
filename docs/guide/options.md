@@ -6,7 +6,7 @@
 
 **Tools › Options…** (or an **Options…** button on the Organize tab) opens the Options window. Appearance applies at once. Everything else needs **Save**. **Close** or Esc discards unsaved changes. Save is disabled while Apply or Undo is running.
 
-![The Options window, with Appearance at the top (theme and text size), then Updates, File dates, File names, File types, TMDB lookup and date-detection priority, and Save / Close at the bottom.](images/options.png)
+![The Options window. Appearance (theme and text size) and Updates are at the top. When the window is wide enough, File dates sits beside File names, and TMDB lookup sits beside Date detection, so those groups need less scrolling. File types and Custom file types stay full width. Close and Save are at the bottom.](images/options.png)
 
 ### Appearance
 
