@@ -4,7 +4,35 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
-## 3.1.12 – UI layout polish (branch `v3-organimizer`, pre-release)
+## 3.1.13 – Quick rename: dropped files list (branch `v3-organimizer`, pre-release)
+- **Quick rename** has a **Source** choice at the top of step 1: **Folder**
+  (the existing behaviour) or **Dropped files**. Drag photos, videos or
+  folders from Explorer onto the Quick rename tab and they go into a
+  **files list**; the source switches to **Dropped files** automatically.
+  **Add files…** opens a multi-select file picker for the same list.
+- A dropped folder adds its image and video files (and subfolders when
+  **Include subfolders** is on). Other files are skipped with a short note,
+  for example “3 skipped (not photo/video)”. Files already in the list are
+  ignored. Files can come from different folders; each is renamed in place
+  in its own folder.
+- List controls: an empty-state hint “Drag files here”, **Remove selected**,
+  **Clear**, **Add files…**, and **Sort** by As dropped, Name or Date.
+  Tick files and use **▲ Up** / **▼ Down** to reorder them by hand.
+  Numbering and counters follow the list order (counters stay per
+  containing folder, or per folder and day).
+- The preview, clash suffixes, no-overwrite, **Use standard extensions**,
+  **Check for duplicates** (Move to `_Duplicates` lands beside each file)
+  and **Undo last run** work with the list. Files that are missing or moved
+  at Apply time are skipped with a note instead of an error. After Apply or
+  Undo the list follows the new names, so it can be used again.
+- The list and source choice are kept for the current session only.
+- Documentation: the 3.1.12 notes no longer call 3.1.12 a pre-release
+  (it is the released Latest).
+- This is a pre-release on `v3-organimizer`. The Latest GitHub release
+  remains 3.1.12. `master` is unchanged. No OpenSubtitles support in
+  this release.
+
+## 3.1.12 – UI layout polish (official Latest release)
 - **Organize** setup panel (steps 1–3) grows with the rules list so the
   Output folder stays visible, up to a cap that leaves room for the
   preview. You no longer need to drag the splitter after adding rules.
@@ -22,9 +50,8 @@ Linux and under Wine only, not on a real Windows PC.
 - Clipped-text pass at the 760×480 minimum and 1280×900 default: wrapping
   on the Organize source and Apply rows, the top tab bar, and the preview
   filter row, so labels stay readable without changing behaviour.
-- This is a pre-release on `v3-organimizer`. The Latest GitHub release
-  remains 3.1.11. `master` is unchanged. No OpenSubtitles support in
-  this release.
+- Released as the official Latest release (3.1.12). No OpenSubtitles
+  support in this release.
 
 ## 3.1.11 – Official release of 3.1.9–3.1.10
 - Official Latest release of the 3.1.9 and 3.1.10 features: **Check for

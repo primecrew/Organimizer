@@ -554,6 +554,55 @@ pub fn build_plan(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Plan {
+    build_plan_ordered(root, files, dirs, settings, date, standardize_extensions, false, cancel, progress)
+}
+
+/// Like [`build_plan`], but `{n}` follows the order of `files` (the dropped
+/// files list) instead of date-then-name. Counters are still per containing
+/// folder, or per folder and calendar day when the counter is Per day.
+/// The preview keeps the list order. Files are renamed in place in their
+/// own folders. Folder items are not used in this mode.
+pub fn build_plan_for_list(
+    files_in_order: &[PathBuf],
+    settings: &QuickSettings,
+    date: &DateConfig,
+    standardize_extensions: bool,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Plan {
+    let root = files_in_order
+        .iter()
+        .find_map(|f| f.parent().filter(|p| p.is_dir()).map(Path::to_path_buf))
+        .unwrap_or_default();
+    let mut plan = build_plan_ordered(
+        &root,
+        files_in_order,
+        &[],
+        settings,
+        date,
+        standardize_extensions,
+        true,
+        cancel,
+        progress,
+    );
+    // Move-to-_Duplicates lands beside the file, in that file's own folder.
+    for it in &mut plan.items {
+        it.base_dir = it.current_dir.clone();
+    }
+    plan
+}
+
+fn build_plan_ordered(
+    root: &Path,
+    files: &[PathBuf],
+    dirs: &[PathBuf],
+    settings: &QuickSettings,
+    date: &DateConfig,
+    standardize_extensions: bool,
+    list_order: bool,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Plan {
     let filter = file_filter(settings);
     let folder_date = DateConfig {
         mode: crate::date_source::DateMode::Only(crate::date_source::SourceKind::Modified),
@@ -577,7 +626,14 @@ pub fn build_plan(
             progress(i, total);
         }
         let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        if is_skipped_name(&name) || !filter.accepts(&name) {
+        if is_skipped_name(&name) {
+            continue;
+        }
+        if list_order {
+            if !is_photo_or_video_name(&name) {
+                continue;
+            }
+        } else if !filter.accepts(&name) {
             continue;
         }
         match std::fs::metadata(f) {
@@ -588,7 +644,12 @@ pub fn build_plan(
                 rows.push(Row { path: f.clone(), date: resolve_date(f, Some(&meta), date), err: None, is_dir: false });
             }
             Err(e) => {
-                rows.push(Row { path: f.clone(), date: None, err: Some(format!("Cannot read metadata: {e}")), is_dir: false })
+                let msg = if list_order {
+                    format!("Missing or moved (skipped): {e}")
+                } else {
+                    format!("Cannot read metadata: {e}")
+                };
+                rows.push(Row { path: f.clone(), date: None, err: Some(msg), is_dir: false })
             }
         }
     }
@@ -636,7 +697,9 @@ pub fn build_plan(
             dated.push((i, d.date, taken_of(&d), name.to_ascii_lowercase()));
         }
     }
-    dated.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3)).then(a.0.cmp(&b.0)));
+    if !list_order {
+        dated.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3)).then(a.0.cmp(&b.0)));
+    }
 
     // Counter per parent folder, or per parent folder+day. Files and sibling
     // folders share the same sequence.
@@ -740,6 +803,277 @@ pub fn build_plan(
     files_out.extend(dirs_out);
     progress(total, total);
     Plan { root: root.to_path_buf(), items: files_out }
+}
+
+
+/// True when the file name is an image or a video (Quick rename's photo/video types).
+pub fn is_photo_or_video_name(name: &str) -> bool {
+    let ext = name.rsplit('.').next().unwrap_or("");
+    if ext == name {
+        return false;
+    }
+    matches!(file_kind(ext), "photo" | "video")
+}
+
+fn path_key(p: &Path) -> String {
+    p.to_string_lossy().replace('/', "\\").to_lowercase()
+}
+
+/// How the dropped-files list is ordered. Manual means the user moved rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListOrder {
+    Dropped,
+    Name,
+    Date,
+    Manual,
+}
+
+/// Result of adding dropped or picked paths to the list.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AddListSummary {
+    pub added: usize,
+    pub skipped_not_media: usize,
+    pub duplicates_ignored: usize,
+}
+
+impl AddListSummary {
+    pub fn note(&self) -> Option<String> {
+        let mut parts = Vec::new();
+        if self.skipped_not_media > 0 {
+            parts.push(format!("{} skipped (not photo/video)", self.skipped_not_media));
+        }
+        if self.duplicates_ignored > 0 {
+            parts.push(format!(
+                "{} duplicate{} ignored",
+                self.duplicates_ignored,
+                if self.duplicates_ignored == 1 { "" } else { "s" }
+            ));
+        }
+        if parts.is_empty() { None } else { Some(parts.join(", ")) }
+    }
+}
+
+/// Explicit files for Quick rename "Dropped files" mode. Session-only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DroppedFileList {
+    /// Current display / numbering order.
+    pub files: Vec<PathBuf>,
+    /// Order files were added, used by "As dropped".
+    pub added_order: Vec<PathBuf>,
+    pub order: ListOrder,
+    pub skipped_not_media: usize,
+    pub duplicates_ignored: usize,
+}
+
+impl Default for DroppedFileList {
+    fn default() -> Self {
+        DroppedFileList {
+            files: Vec::new(),
+            added_order: Vec::new(),
+            order: ListOrder::Dropped,
+            skipped_not_media: 0,
+            duplicates_ignored: 0,
+        }
+    }
+}
+
+impl DroppedFileList {
+    fn contains(&self, p: &Path) -> bool {
+        let k = path_key(p);
+        self.files.iter().any(|f| path_key(f) == k)
+    }
+
+    /// Add files and, for folders, their image and video files.
+    /// `include_subfolders` applies only when a dropped path is a folder.
+    pub fn add_paths(
+        &mut self,
+        paths: &[PathBuf],
+        include_subfolders: bool,
+        blacklist: &crate::blacklist::Blacklist,
+    ) -> AddListSummary {
+        let mut sum = AddListSummary::default();
+        let filter = photo_video_filter();
+        let cancel = AtomicBool::new(false);
+        for p in paths {
+            if p.is_dir() {
+                if blacklist.is_blocked(p) {
+                    continue;
+                }
+                let res = crate::scan::scan_filtered(
+                    p,
+                    include_subfolders,
+                    &filter,
+                    blacklist,
+                    &cancel,
+                    &mut |_, _| {},
+                );
+                // Count non-media files in the same scope so the note is meaningful.
+                sum.skipped_not_media += count_non_media_files(p, include_subfolders, blacklist);
+                for f in res.files {
+                    self.push_file(f, &mut sum);
+                }
+            } else if p.is_file() {
+                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                if is_skipped_name(&name) || !is_photo_or_video_name(&name) {
+                    sum.skipped_not_media += 1;
+                    continue;
+                }
+                self.push_file(p.clone(), &mut sum);
+            } else {
+                // Missing path: treat as skipped, not a crash.
+                sum.skipped_not_media += 1;
+            }
+        }
+        self.skipped_not_media += sum.skipped_not_media;
+        self.duplicates_ignored += sum.duplicates_ignored;
+        if self.order == ListOrder::Name || self.order == ListOrder::Date {
+            self.apply_sort(self.order);
+        }
+        sum
+    }
+
+    fn push_file(&mut self, f: PathBuf, sum: &mut AddListSummary) {
+        if self.contains(&f) {
+            sum.duplicates_ignored += 1;
+            return;
+        }
+        self.files.push(f.clone());
+        self.added_order.push(f);
+        sum.added += 1;
+    }
+
+    pub fn clear(&mut self) {
+        self.files.clear();
+        self.added_order.clear();
+        self.skipped_not_media = 0;
+        self.duplicates_ignored = 0;
+        self.order = ListOrder::Dropped;
+    }
+
+    pub fn remove_keys(&mut self, keys: &HashSet<String>) {
+        self.files.retain(|f| !keys.contains(&path_key(f)));
+        self.added_order.retain(|f| !keys.contains(&path_key(f)));
+    }
+
+    pub fn apply_sort(&mut self, order: ListOrder) {
+        self.order = order;
+        match order {
+            ListOrder::Dropped => {
+                let present: HashSet<String> = self.files.iter().map(|f| path_key(f)).collect();
+                self.files = self
+                    .added_order
+                    .iter()
+                    .filter(|f| present.contains(&path_key(f)))
+                    .cloned()
+                    .collect();
+            }
+            ListOrder::Name => {
+                self.files.sort_by(|a, b| {
+                    let an = a.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+                    let bn = b.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+                    an.cmp(&bn).then_with(|| path_key(a).cmp(&path_key(b)))
+                });
+            }
+            ListOrder::Date => {
+                self.files.sort_by(|a, b| {
+                    let at = modified_secs(a);
+                    let bt = modified_secs(b);
+                    at.cmp(&bt).then_with(|| path_key(a).cmp(&path_key(b)))
+                });
+            }
+            ListOrder::Manual => {}
+        }
+    }
+
+    /// Move selected rows up (`delta < 0`) or down (`delta > 0`), keeping
+    /// their relative order. Returns true if anything moved.
+    pub fn move_selected(&mut self, selected: &HashSet<String>, delta: isize) -> bool {
+        if delta == 0 || selected.is_empty() || self.files.len() < 2 {
+            return false;
+        }
+        let mut moved = false;
+        if delta < 0 {
+            for i in 1..self.files.len() {
+                if selected.contains(&path_key(&self.files[i])) && !selected.contains(&path_key(&self.files[i - 1])) {
+                    self.files.swap(i, i - 1);
+                    moved = true;
+                }
+            }
+        } else {
+            for i in (0..self.files.len() - 1).rev() {
+                if selected.contains(&path_key(&self.files[i])) && !selected.contains(&path_key(&self.files[i + 1])) {
+                    self.files.swap(i, i + 1);
+                    moved = true;
+                }
+            }
+        }
+        if moved {
+            self.order = ListOrder::Manual;
+        }
+        moved
+    }
+
+    /// After Apply or Undo, rewrite stored paths using `from -> to` pairs.
+    pub fn rewrite_paths(&mut self, moves: &[(PathBuf, PathBuf)]) {
+        let map: HashMap<String, PathBuf> = moves.iter().map(|(a, b)| (path_key(a), b.clone())).collect();
+        let rewrite = |p: &PathBuf| map.get(&path_key(p)).cloned().unwrap_or_else(|| p.clone());
+        self.files = self.files.iter().map(rewrite).collect();
+        self.added_order = self.added_order.iter().map(rewrite).collect();
+    }
+}
+
+fn modified_secs(p: &Path) -> u64 {
+    std::fs::metadata(p)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn photo_video_filter() -> Filter {
+    let mut exts: Vec<String> = IMAGE_EXTS.iter().chain(VIDEO_EXTS.iter()).map(|e| (*e).to_string()).collect();
+    exts.sort();
+    exts.dedup();
+    Filter::Exts(exts)
+}
+
+/// Count files in `root` (and subfolders when recursive) that are not photos or videos.
+fn count_non_media_files(root: &Path, recursive: bool, blacklist: &crate::blacklist::Blacklist) -> usize {
+    let mut n = 0usize;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for entry in rd.flatten() {
+            let path = entry.path();
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_symlink() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if ft.is_dir() {
+                if !recursive {
+                    continue;
+                }
+                if crate::filetypes::is_protected_dir_name(&name) || blacklist.is_blocked(&path) {
+                    continue;
+                }
+                stack.push(path);
+            } else if ft.is_file() {
+                if is_skipped_name(&name) {
+                    continue;
+                }
+                if !is_photo_or_video_name(&name) {
+                    n += 1;
+                }
+            }
+        }
+    }
+    n
+}
+
+pub fn list_path_key(p: &Path) -> String {
+    path_key(p)
 }
 
 #[cfg(test)]
@@ -1167,5 +1501,180 @@ mod tests {
         assert!(!s.everything && !s.folders && !s.documents && !s.custom);
         assert!(!s.include_subfolders);
         assert_eq!(s.fallback, Fallback::Modified);
+    }
+
+    fn names_of(list: &DroppedFileList) -> Vec<String> {
+        list.files.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect()
+    }
+
+    #[test]
+    fn dropped_list_filters_non_media_and_ignores_duplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        touch(&root.join("b.jpg"), JUL_31);
+        touch(&root.join("a.png"), JUL_30);
+        touch(&root.join("notes.txt"), JUL_30);
+        touch(&root.join("song.mp3"), JUL_30);
+        let sub = root.join("sub");
+        fs::create_dir(&sub).unwrap();
+        touch(&sub.join("c.mp4"), JUL_30);
+
+        let mut list = DroppedFileList::default();
+        let sum = list.add_paths(
+            &[root.join("b.jpg"), root.join("notes.txt"), root.join("song.mp3"), root.join("b.jpg")],
+            false,
+            &empty_bl(),
+        );
+        assert_eq!(sum.added, 1);
+        assert_eq!(sum.skipped_not_media, 2);
+        assert_eq!(sum.duplicates_ignored, 1);
+        assert_eq!(names_of(&list), vec!["b.jpg"]);
+        assert_eq!(sum.note().as_deref(), Some("2 skipped (not photo/video), 1 duplicate ignored"));
+
+        // Dropping the folder adds its photos/videos. Subfolders only when asked.
+        let mut list = DroppedFileList::default();
+        let sum = list.add_paths(&[root.to_path_buf()], false, &empty_bl());
+        let mut got = names_of(&list);
+        got.sort();
+        assert_eq!(got, vec!["a.png", "b.jpg"]);
+        assert!(sum.skipped_not_media >= 2, "{sum:?}");
+
+        let mut list = DroppedFileList::default();
+        list.add_paths(&[root.to_path_buf()], true, &empty_bl());
+        let mut got = names_of(&list);
+        got.sort();
+        assert_eq!(got, vec!["a.png", "b.jpg", "c.mp4"]);
+    }
+
+    #[test]
+    fn dropped_list_sort_and_manual_reorder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let z = root.join("zeta.jpg");
+        let a = root.join("alpha.jpg");
+        let m = root.join("mid.jpg");
+        touch(&z, JUL_30);
+        touch(&a, JUL_31);
+        touch(&m, JUL_30 + 100);
+        let mut list = DroppedFileList::default();
+        list.add_paths(&[z.clone(), a.clone(), m.clone()], false, &empty_bl());
+        assert_eq!(names_of(&list), vec!["zeta.jpg", "alpha.jpg", "mid.jpg"]);
+
+        list.apply_sort(ListOrder::Name);
+        assert_eq!(names_of(&list), vec!["alpha.jpg", "mid.jpg", "zeta.jpg"]);
+
+        list.apply_sort(ListOrder::Date);
+        assert_eq!(names_of(&list), vec!["zeta.jpg", "mid.jpg", "alpha.jpg"]);
+
+        list.apply_sort(ListOrder::Dropped);
+        assert_eq!(names_of(&list), vec!["zeta.jpg", "alpha.jpg", "mid.jpg"]);
+
+        let sel: HashSet<String> = [list_path_key(&a)].into_iter().collect();
+        assert!(list.move_selected(&sel, -1));
+        assert_eq!(names_of(&list), vec!["alpha.jpg", "zeta.jpg", "mid.jpg"]);
+        assert_eq!(list.order, ListOrder::Manual);
+    }
+
+    #[test]
+    fn list_order_counters_and_multi_folder_rename_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let left = dir.path().join("Left");
+        let right = dir.path().join("Right");
+        fs::create_dir(&left).unwrap();
+        fs::create_dir(&right).unwrap();
+        let l1 = left.join("one.jpg");
+        let r1 = right.join("two.jpg");
+        let l2 = left.join("three.jpg");
+        touch(&l1, JUL_31); // later date, but first in the list
+        touch(&r1, JUL_30);
+        touch(&l2, JUL_30);
+
+        let mut settings = QuickSettings::default();
+        settings.prefix = "P_".into();
+        settings.counter = CounterMode::Folder;
+        let date = date_only_modified();
+        let cancel = AtomicBool::new(false);
+        // List order: l1, r1, l2. Per containing folder, numbers follow list order,
+        // not date: Left 001 then Left 002; Right 001.
+        let plan = build_plan_for_list(
+            &[l1.clone(), r1.clone(), l2.clone()],
+            &settings,
+            &date,
+            false,
+            &cancel,
+            &mut |_, _| {},
+        );
+        let by_src: HashMap<_, _> = plan.items.iter().map(|i| (i.source.clone(), i.final_name())).collect();
+        assert!(by_src[&l1].contains("001"), "{}", by_src[&l1]);
+        assert!(by_src[&r1].contains("001"), "{}", by_src[&r1]);
+        assert!(by_src[&l2].contains("002"), "{}", by_src[&l2]);
+        // preview order is list order
+        let order: Vec<_> = plan.items.iter().map(|i| i.source.clone()).collect();
+        assert_eq!(order, vec![l1.clone(), r1.clone(), l2.clone()]);
+
+        let rep = crate::ops::execute_with(&plan, &cancel, &mut |_, _, _| {}, true);
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        assert_eq!(rep.moved, 3);
+        assert!(!l1.exists() && !r1.exists() && !l2.exists());
+        assert!(left.join(&by_src[&l1]).is_file());
+        assert!(right.join(&by_src[&r1]).is_file());
+        assert!(left.join(&by_src[&l2]).is_file());
+        let log = rep.undo_log.expect("undo log");
+        let u = crate::ops::undo(&log, &mut |_, _| {});
+        assert!(u.errors.is_empty(), "{:?}", u.errors);
+        assert!(l1.is_file() && r1.is_file() && l2.is_file());
+    }
+
+    #[test]
+    fn missing_list_file_is_skipped_not_applied() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let ok = root.join("ok.jpg");
+        let gone = root.join("gone.jpg");
+        touch(&ok, JUL_30);
+        let settings = QuickSettings::default();
+        let plan = build_plan_for_list(
+            &[ok.clone(), gone.clone()],
+            &settings,
+            &date_only_modified(),
+            false,
+            &AtomicBool::new(false),
+            &mut |_, _| {},
+        );
+        let missing = plan.items.iter().find(|i| i.source == gone).expect("missing row kept");
+        match &missing.status {
+            Status::Error(msg) => assert!(msg.contains("Missing or moved"), "{msg}"),
+            other => panic!("expected skipped missing file, got {other:?}"),
+        }
+        let cancel = AtomicBool::new(false);
+        let rep = crate::ops::execute_with(&plan, &cancel, &mut |_, _, _| {}, true);
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        assert_eq!(rep.moved, 1);
+        assert!(ok.exists() || plan.items.iter().any(|i| i.source == ok && i.dest_path.is_file()));
+    }
+
+    #[test]
+    fn dropped_list_rewrite_paths_after_apply_and_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let a = root.join("a.jpg");
+        let b = root.join("b.jpg");
+        touch(&a, JUL_30);
+        touch(&b, JUL_31);
+        let mut list = DroppedFileList::default();
+        list.add_paths(&[b.clone(), a.clone()], false, &empty_bl());
+        // Apply renamed b -> B_new.jpg, a -> A_new.jpg
+        let bn = root.join("B_new.jpg");
+        let an = root.join("A_new.jpg");
+        list.rewrite_paths(&[(b.clone(), bn.clone()), (a.clone(), an.clone())]);
+        assert_eq!(names_of(&list), vec!["B_new.jpg", "A_new.jpg"]);
+        // Undo moves them back; "As dropped" still knows the original order.
+        list.rewrite_paths(&[(bn.clone(), b.clone()), (an.clone(), a.clone())]);
+        list.apply_sort(ListOrder::Dropped);
+        assert_eq!(names_of(&list), vec!["b.jpg", "a.jpg"]);
+        // Removing by key works on rewritten paths.
+        let keys: HashSet<String> = [list_path_key(&a)].into_iter().collect();
+        list.remove_keys(&keys);
+        assert_eq!(names_of(&list), vec!["b.jpg"]);
     }
 }

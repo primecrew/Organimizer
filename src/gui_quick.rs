@@ -9,8 +9,8 @@ use organimizer::filetypes::Filter;
 use organimizer::duplicates::{self, AnnotateOpts};
 use organimizer::plan::DuplicateAction;
 use organimizer::quick_rename::{
-    CounterMode, DEFAULT_TEMPLATE, ILLEGAL_CHARS_HELP, TOKEN_LEGEND, build_plan, check_template, collect_folders,
-    example_name, file_filter,
+    CounterMode, DEFAULT_TEMPLATE, ILLEGAL_CHARS_HELP, ListOrder, TOKEN_LEGEND, build_plan, build_plan_for_list,
+    check_template, collect_folders, example_name, file_filter, list_path_key,
 };
 use organimizer::scan;
 use organimizer::settings::push_recent;
@@ -59,6 +59,23 @@ pub(super) struct QuickState {
     dirs_scanned: usize,
     auto_paused: bool,
     plan_cancelled: bool,
+    /// Folder (existing behaviour) or an explicit dropped-files list (3.1.13).
+    source_mode: QuickSourceMode,
+    list: organimizer::quick_rename::DroppedFileList,
+    /// Path keys of rows selected in the dropped-files preview.
+    selected: std::collections::HashSet<String>,
+    /// Last add note, e.g. "3 skipped (not photo/video)".
+    list_note: String,
+    /// Undo log from the last Quick rename apply, so a multi-folder list
+    /// can still be undone when there is no single source folder.
+    last_undo_log: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum QuickSourceMode {
+    #[default]
+    Folder,
+    DroppedFiles,
 }
 
 impl QuickState {
@@ -108,8 +125,19 @@ impl App {
     }
 
     fn quick_signature(&self) -> String {
+        let list = if self.quick.source_mode == QuickSourceMode::DroppedFiles {
+            self.quick
+                .list
+                .files
+                .iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("\n")
+        } else {
+            String::new()
+        };
         format!(
-            "{}|{:?}|{:?}|{:?}|{}|{}|{}|{:?}",
+            "{}|{:?}|{:?}|{:?}|{}|{}|{}|{:?}|{:?}|{}",
             self.quick_scan_sig(),
             self.s.quick.prefix,
             self.s.quick.template,
@@ -117,7 +145,9 @@ impl App {
             self.s.quick.fallback.key(),
             self.s.quick.check_for_duplicates,
             self.s.standardize_extensions,
-            self.s.date.order
+            self.s.date.order,
+            self.quick.source_mode == QuickSourceMode::DroppedFiles,
+            list
         )
     }
 
@@ -132,6 +162,8 @@ impl App {
         }
         self.s.quick.source = p.to_string_lossy().into_owned();
         push_recent(&mut self.s.quick.recent, &self.s.quick.source);
+        // Choosing a folder (Browse, recent, Favorites, Ctrl+O) means Folder mode.
+        self.quick.source_mode = QuickSourceMode::Folder;
         self.quick.status = format!("Selected {} — the preview updates after a short pause.", p.display());
         self.status = self.quick.status.clone();
         self.save_settings();
@@ -149,6 +181,32 @@ impl App {
     }
 
     pub(super) fn quick_undo_log(&mut self) -> Option<PathBuf> {
+        if self.quick.source_mode == QuickSourceMode::DroppedFiles {
+            if let Some(p) = &self.quick.last_undo_log
+                && p.is_file()
+            {
+                return Some(p.clone());
+            }
+            // Look beside the listed files (and one parent up, where a log
+            // can be written when the scanned folder itself was renamed).
+            let mut dirs: Vec<PathBuf> = self
+                .quick
+                .list
+                .files
+                .iter()
+                .filter_map(|f| f.parent().map(Path::to_path_buf))
+                .collect();
+            dirs.sort();
+            dirs.dedup();
+            let mut found = None;
+            for d in dirs {
+                if let Some(log) = ops::find_latest_log(&d) {
+                    found = Some(log);
+                    break;
+                }
+            }
+            return found;
+        }
         let key = self.s.quick.source_trimmed().to_string();
         if self.quick.undo_cache.0 != key {
             let root = self.quick_root();
@@ -190,12 +248,18 @@ impl App {
         if self.quick.plan_sig == sig {
             return;
         }
-        let root = self.quick_root();
-        if self.s.quick.source_trimmed().is_empty() || !root.is_dir() || self.blocked_reason(&root).is_some() {
-            return;
-        }
-        if !self.s.quick.selects_anything() {
-            return;
+        if self.quick.source_mode == QuickSourceMode::DroppedFiles {
+            if self.quick.list.files.is_empty() {
+                return;
+            }
+        } else {
+            let root = self.quick_root();
+            if self.s.quick.source_trimmed().is_empty() || !root.is_dir() || self.blocked_reason(&root).is_some() {
+                return;
+            }
+            if !self.s.quick.selects_anything() {
+                return;
+            }
         }
         let Some(t) = self.quick.changed_at else { return };
         let waited = t.elapsed();
@@ -214,6 +278,10 @@ impl App {
                 return;
             }
             w.cancel.store(true, Ordering::Relaxed);
+        }
+        if self.quick.source_mode == QuickSourceMode::DroppedFiles {
+            self.quick_start_list_preview(ctx);
+            return;
         }
         let root = self.quick_root();
         if !root.is_dir() {
@@ -311,15 +379,99 @@ impl App {
         }));
     }
 
+    fn quick_start_list_preview(&mut self, ctx: &egui::Context) {
+        let files = self.quick.list.files.clone();
+        if files.is_empty() {
+            self.quick.plan = None;
+            self.quick.plan_sig = self.quick_signature();
+            return;
+        }
+        let settings = self.s.quick.clone();
+        let date = self.s.quick.date_config(self.s.date.order);
+        let standardize_extensions = self.s.standardize_extensions;
+        self.quick.plan_sig = self.quick_signature();
+        self.quick.progress = ("Building preview…".into(), 0.0);
+        self.quick.status = "Building preview…".into();
+        self.status = self.quick.status.clone();
+        self.quick.worker = Some(spawn_quick(ctx, QuickJob::Preview, move |tx, cancel, ctx| {
+            let mut t = Ticker::new();
+            let mut plan = build_plan_for_list(
+                &files,
+                &settings,
+                &date,
+                standardize_extensions,
+                &cancel,
+                &mut |i, n| {
+                    if t.due() {
+                        let _ = tx.send(QuickMsg::Progress {
+                            text: format!("Planning {i} / {n}"),
+                            frac: if n == 0 { 0.2 } else { 0.2 + 0.8 * i as f32 / n as f32 },
+                        });
+                        ctx.request_repaint();
+                    }
+                },
+            );
+            if settings.check_for_duplicates && !cancel.load(Ordering::Relaxed) {
+                let exts: Vec<String> = scan::MEDIA_EXTENSIONS.iter().map(|s| (*s).to_string()).collect();
+                let mut t = Ticker::new();
+                let _ = duplicates::annotate_plan_with(
+                    &mut plan,
+                    &exts,
+                    &date,
+                    &cancel,
+                    &mut |i, n| {
+                        if t.due() {
+                            let _ = tx.send(QuickMsg::Progress {
+                                text: format!("Checking for duplicates… {i} / {n}"),
+                                frac: if n == 0 { 1.0 } else { i as f32 / n as f32 },
+                            });
+                            ctx.request_repaint();
+                        }
+                    },
+                    AnnotateOpts { scan_dest_folders: false, leave_keeps_planned: true },
+                );
+            }
+            let cancelled = cancel.load(Ordering::Relaxed);
+            let dirs = {
+                let mut d: Vec<PathBuf> = plan
+                    .items
+                    .iter()
+                    .filter_map(|i| i.source.parent().map(Path::to_path_buf))
+                    .collect();
+                d.sort();
+                d.dedup();
+                d.len()
+            };
+            let sc = ScanCache {
+                sig: String::new(),
+                files: Arc::new(files),
+                errors: Vec::new(),
+                dirs,
+            };
+            let _ = tx.send(QuickMsg::Planned { plan, scan: sc, cancelled });
+        }));
+    }
+
     fn quick_start_apply(&mut self, ctx: &egui::Context) {
-        let Some(plan) = self.quick.plan.clone() else { return };
+        let Some(mut plan) = self.quick.plan.clone() else { return };
+        let dropped_mode = self.quick.source_mode == QuickSourceMode::DroppedFiles;
+        // Files that disappeared since the preview are skipped with a note.
+        let mut missing_notes: Vec<(PathBuf, String)> = Vec::new();
+        if dropped_mode {
+            for it in &mut plan.items {
+                if it.status == Status::Move && !it.source.is_file() {
+                    it.include = false;
+                    missing_notes.push((it.source.clone(), "Missing or moved — skipped".into()));
+                }
+            }
+        }
         self.save_settings();
         self.quick.status = "Renaming files…".into();
         self.status = self.quick.status.clone();
         let keep_dates = self.s.keep_original_dates;
         self.quick.worker = Some(spawn_quick(ctx, QuickJob::Apply, move |tx, cancel, ctx| {
             let mut t = Ticker::new();
-            let rep = ops::execute_with(
+            let mut rep = ops::execute_with(
                 &plan,
                 &cancel,
                 &mut |i, n, p| {
@@ -334,6 +486,10 @@ impl App {
                 },
                 keep_dates,
             );
+            if !missing_notes.is_empty() {
+                rep.skipped += missing_notes.len();
+                rep.warnings.extend(missing_notes);
+            }
             let _ = tx.send(QuickMsg::Applied(rep));
         }));
     }
@@ -426,6 +582,20 @@ impl App {
                             if rep.errors.len() == 1 { "" } else { "s" }
                         )
                     };
+                    if let Some(log) = rep.undo_log.clone() {
+                        self.quick.last_undo_log = Some(log.clone());
+                        if self.quick.source_mode == QuickSourceMode::DroppedFiles
+                            && let Ok(parsed) = ops::read_log(&log)
+                        {
+                            let moves: Vec<(PathBuf, PathBuf)> =
+                                parsed.moves.iter().map(|m| (m.from.clone(), m.to.clone())).collect();
+                            self.quick.list.rewrite_paths(&moves);
+                        }
+                    }
+                    let missing = rep.warnings.iter().filter(|(_, e)| e.starts_with("Missing or moved")).count();
+                    if missing > 0 && self.quick.source_mode == QuickSourceMode::DroppedFiles {
+                        self.quick.list_note = format!("{missing} skipped (missing or moved)");
+                    }
                     self.quick.report = Some(rep);
                     self.quick.undo_report = None;
                     self.status = self.quick.status.clone();
@@ -444,6 +614,21 @@ impl App {
                             if rep.errors.len() == 1 { "" } else { "s" }
                         )
                     };
+                    let undone_log = rep.log_path.with_file_name(
+                        rep.log_path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().trim_end_matches(".json").to_string())
+                            .unwrap_or_default()
+                            + ops::UNDO_DONE_SUFFIX,
+                    );
+                    if self.quick.source_mode == QuickSourceMode::DroppedFiles
+                        && let Ok(parsed) = ops::read_log(&rep.log_path).or_else(|_| ops::read_log(&undone_log))
+                    {
+                        // Undo moves files from `to` back to `from`.
+                        let moves: Vec<(PathBuf, PathBuf)> =
+                            parsed.moves.iter().map(|m| (m.to.clone(), m.from.clone())).collect();
+                        self.quick.list.rewrite_paths(&moves);
+                    }
                     self.quick.undo_report = Some(rep);
                     self.quick.report = None;
                     self.status = self.quick.status.clone();
@@ -498,9 +683,29 @@ impl App {
         if self.s.quick.check_for_duplicates {
             parts.push("duplicates check on".into());
         }
+        let dropped = self.quick.source_mode == QuickSourceMode::DroppedFiles;
+        if dropped {
+            parts.clear();
+            let n = self.quick.list.files.len();
+            parts.push(format!("dropped files: {n}"));
+        }
         let summary = parts.join("  ·  ");
         let mut open = true;
-        step_section(ui, "1", "Folder & types", &summary, &mut open, |ui| {
+        step_section(ui, "1", "Source & types", &summary, &mut open, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Source").strong());
+                ui.selectable_value(&mut self.quick.source_mode, QuickSourceMode::Folder, "Folder")
+                    .on_hover_text("Rename the photos and videos in one folder (the usual way).");
+                ui.selectable_value(&mut self.quick.source_mode, QuickSourceMode::DroppedFiles, "Dropped files")
+                    .on_hover_text(
+                        "Rename only the files you drop here from Explorer (or add with “Add files…”).                          Files can come from different folders; each is renamed in place in its own folder.",
+                    );
+            });
+            let dropped = self.quick.source_mode == QuickSourceMode::DroppedFiles;
+            if dropped {
+                self.quick_dropped_list_ui(ui);
+            }
+            if !dropped {
             ui.horizontal(|ui| {
                 if ui.button("📂 Browse…").on_hover_text("File > Open Folder… (Ctrl+O)").clicked() {
                     self.quick_browse();
@@ -523,6 +728,7 @@ impl App {
                     ui.label(RichText::new("Folder does not exist").color(red()).small());
                 }
             }
+            }
             ui.horizontal(|ui| {
                 ui.checkbox(&mut self.s.quick.include_subfolders, "Include subfolders").on_hover_text(
                     "Off (default): only the files (and, if Folders is ticked, the folders) directly in this folder.                      On: also every subfolder; files are renamed in place. Subfolders themselves are only renamed                      when Folders is ticked (deepest first).",
@@ -539,6 +745,7 @@ impl App {
                 ui.separator();
                 ui.label("Types");
             });
+            ui.add_enabled_ui(!dropped, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut self.s.quick.everything, "Everything").on_hover_text(
                     "All files with an extension, except protected names (programs, Organimizer.ini, undo logs, desktop.ini, Thumbs.db, steam-games.json, …). Does not include folders — tick Folders for that.",
@@ -607,7 +814,203 @@ impl App {
                         .small(),
                 );
             }
+            });
+            if dropped {
+                ui.label(
+                    RichText::new("Dropped files: only photos and videos are added to the list (the type boxes above apply to Folder mode).")
+                        .weak()
+                        .small(),
+                );
+            }
         });
+    }
+
+    /// Files dropped from Explorer (or picked with "Add files…") for the
+    /// Quick rename "Dropped files" source. Switches to that source.
+    pub(super) fn quick_add_dropped(&mut self, paths: &[PathBuf]) {
+        if paths.is_empty() {
+            return;
+        }
+        let recursive = self.s.quick.include_subfolders;
+        let blacklist = self.s.blacklist.clone();
+        let sum = self.quick.list.add_paths(paths, recursive, &blacklist);
+        self.quick.source_mode = QuickSourceMode::DroppedFiles;
+        let mut note = Vec::new();
+        if sum.added > 0 {
+            note.push(format!("Added {} file{}", sum.added, if sum.added == 1 { "" } else { "s" }));
+        }
+        if let Some(n) = sum.note() {
+            note.push(n);
+        }
+        self.quick.list_note = note.join(" — ");
+    }
+
+    fn quick_dropped_list_ui(&mut self, ui: &mut egui::Ui) {
+        let fs = self.s.font_size;
+        let count = self.quick.list.files.len();
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .button("➕ Add files…")
+                .on_hover_text("Pick one or more photos or videos. They are added to the list (you can also drag them from Explorer).")
+                .clicked()
+            {
+                let exts: Vec<&str> = organimizer::filetypes::IMAGE_EXTS
+                    .iter()
+                    .chain(organimizer::filetypes::VIDEO_EXTS.iter())
+                    .copied()
+                    .collect();
+                let mut dlg = rfd::FileDialog::new()
+                    .set_title("Add photos and videos to the Quick rename list")
+                    .add_filter("Photos and videos", &exts)
+                    .add_filter("All files", &["*"]);
+                if let Some(dir) = self.quick.list.files.last().and_then(|f| f.parent()) {
+                    dlg = dlg.set_directory(dir);
+                }
+                if let Some(files) = dlg.pick_files() {
+                    self.quick_add_dropped(&files);
+                }
+            }
+            let has_sel = !self.quick.selected.is_empty();
+            if ui
+                .add_enabled(has_sel, egui::Button::new("Remove selected"))
+                .on_hover_text("Take the ticked files out of the list. The files on disk are not changed.")
+                .clicked()
+            {
+                let keys = self.quick.selected.clone();
+                self.quick.list.remove_keys(&keys);
+                self.quick.selected.clear();
+                self.quick.list_note.clear();
+            }
+            if ui
+                .add_enabled(count > 0, egui::Button::new("Clear"))
+                .on_hover_text("Empty the list. The files on disk are not changed.")
+                .clicked()
+            {
+                self.quick.list.clear();
+                self.quick.selected.clear();
+                self.quick.list_note.clear();
+            }
+            ui.separator();
+            if ui
+                .add_enabled(has_sel, egui::Button::new("▲ Up"))
+                .on_hover_text("Move the ticked files up one row. Numbering follows the list order.")
+                .clicked()
+            {
+                let keys = self.quick.selected.clone();
+                self.quick.list.move_selected(&keys, -1);
+            }
+            if ui
+                .add_enabled(has_sel, egui::Button::new("▼ Down"))
+                .on_hover_text("Move the ticked files down one row. Numbering follows the list order.")
+                .clicked()
+            {
+                let keys = self.quick.selected.clone();
+                self.quick.list.move_selected(&keys, 1);
+            }
+            ui.separator();
+            ui.label("Sort");
+            let mut order = self.quick.list.order;
+            egui::ComboBox::from_id_salt("quick-list-sort")
+                .selected_text(match order {
+                    ListOrder::Dropped => "As dropped",
+                    ListOrder::Name => "Name",
+                    ListOrder::Date => "Date",
+                    ListOrder::Manual => "Manual",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut order, ListOrder::Dropped, "As dropped");
+                    ui.selectable_value(&mut order, ListOrder::Name, "Name");
+                    ui.selectable_value(&mut order, ListOrder::Date, "Date");
+                    if order == ListOrder::Manual {
+                        ui.selectable_value(&mut order, ListOrder::Manual, "Manual");
+                    }
+                });
+            if order != self.quick.list.order {
+                self.quick.list.apply_sort(order);
+            }
+            ui.separator();
+            ui.label(format!("{count} file{}", if count == 1 { "" } else { "s" }));
+            if has_sel {
+                ui.label(RichText::new(format!("({} selected)", self.quick.selected.len())).weak());
+            }
+        });
+        if !self.quick.list_note.is_empty() {
+            ui.label(RichText::new(&self.quick.list_note).color(amber()).small());
+        }
+
+        let frame = egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(6));
+        let row_h = fs * 1.6;
+        let max_h = (row_h * 8.0).max(fs * 6.0);
+        frame.show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            if count == 0 {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(fs * 0.8);
+                    ui.label(RichText::new("Drag files here").size(fs * 1.3).strong());
+                    ui.label(
+                        RichText::new(
+                            "Drop photos, videos or folders from Explorer, or click “Add files…”.                              Files from different folders are fine — each is renamed in its own folder.",
+                        )
+                        .weak()
+                        .small(),
+                    );
+                    ui.add_space(fs * 0.8);
+                });
+                return;
+            }
+            // Rows: # | tick | file name | folder
+            let files = self.quick.list.files.clone();
+            let mut toggle: Option<String> = None;
+            egui::ScrollArea::vertical()
+                .id_salt("quick-dropped-list")
+                .max_height(max_h)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    egui::Grid::new("quick-dropped-grid")
+                        .num_columns(4)
+                        .striped(true)
+                        .spacing([10.0, 2.0])
+                        .show(ui, |ui| {
+                            for (i, f) in files.iter().enumerate() {
+                                let key = list_path_key(f);
+                                let missing = !f.is_file();
+                                ui.label(RichText::new(format!("{}", i + 1)).weak().monospace());
+                                let mut sel = self.quick.selected.contains(&key);
+                                if ui.checkbox(&mut sel, "").changed() {
+                                    toggle = Some(key.clone());
+                                }
+                                let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                                let mut txt = RichText::new(name);
+                                if missing {
+                                    txt = txt.strikethrough().color(amber());
+                                }
+                                let resp = ui.add(egui::Label::new(txt).sense(egui::Sense::click()));
+                                if resp.clicked() {
+                                    toggle = Some(key.clone());
+                                }
+                                let folder = f.parent().map(|d| d.display().to_string()).unwrap_or_default();
+                                let mut ft = RichText::new(if missing {
+                                    format!("{folder}  (missing)")
+                                } else {
+                                    folder
+                                })
+                                .weak()
+                                .small();
+                                if missing {
+                                    ft = ft.color(amber());
+                                }
+                                ui.add(egui::Label::new(ft).truncate()).on_hover_text(f.display().to_string());
+                                ui.end_row();
+                            }
+                        });
+                });
+            if let Some(k) = toggle
+                && !self.quick.selected.remove(&k)
+            {
+                self.quick.selected.insert(k);
+            }
+        });
+        ui.add_space(4.0);
     }
 
     fn quick_names_section(&mut self, ui: &mut egui::Ui) {
@@ -796,6 +1199,9 @@ impl App {
             for (p, e) in rep.errors.iter().take(8) {
                 ui.label(RichText::new(format!("{}: {e}", p.display())).color(red()).small());
             }
+            for (p, e) in rep.warnings.iter().filter(|(_, e)| e.starts_with("Missing or moved")).take(8) {
+                ui.label(RichText::new(format!("{}: {e}", p.display())).color(amber()).small());
+            }
         }
         if let Some(rep) = &self.quick.undo_report {
             ui.label(RichText::new(format!("Last undo: {} file(s) restored.", rep.restored)).color(green()));
@@ -806,14 +1212,21 @@ impl App {
         for (p, e) in self.quick.scan_errors.iter().take(6) {
             ui.label(RichText::new(format!("{}: {e}", p.display())).color(amber()).small());
         }
+        let dropped = self.quick.source_mode == QuickSourceMode::DroppedFiles;
         let Some(plan) = &self.quick.plan else {
-            ui.label(RichText::new(
-                "Choose a folder — a live preview of the new names appears here. Nothing is renamed until you click Apply.",
-            ).weak());
+            ui.label(RichText::new(if dropped {
+                "Drop photos or videos into the list above — a live preview of the new names appears here. Nothing is renamed until you click Apply."
+            } else {
+                "Choose a folder — a live preview of the new names appears here. Nothing is renamed until you click Apply."
+            }).weak());
             return;
         };
         if plan.items.is_empty() {
-            ui.label(RichText::new("No matching media files in this folder.").weak());
+            ui.label(RichText::new(if dropped {
+                "No photos or videos in the list."
+            } else {
+                "No matching media files in this folder."
+            }).weak());
             return;
         }
         let counts = plan.counts();

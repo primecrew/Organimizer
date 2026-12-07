@@ -20,7 +20,8 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 - **Find duplicates…** under Tools (3.1.9): scan a folder for exact duplicate photos and videos. Leave in place is report only; or move extras to `_Duplicates`. See [Find duplicates](find-duplicates.md).
 - **Use standard extensions** (3.1.10, Tools › Options › File names, on by default): `.jpeg` / `.jfif` / etc. become `.jpg`, and `.mpeg` / `.mpe` become `.mpg` (uppercase `.JPG` / `.JPEG` / `.MPG` become lowercase). Not a rename rule. See [Options](options.md#file-names).
 - **3.1.11** is the official Latest release of the 3.1.9 and 3.1.10 features. Help and screenshots are updated to match.
-- **3.1.12** is a pre-release on `v3-organimizer` (UI layout polish: the Organize setup panel grows with the rules list, Find duplicates remembers its window and uses a shorter summary, Quick rename shows long new names, and Options is more compact). Official Latest remains 3.1.11.
+- **3.1.12** is the official Latest release (UI layout polish: the Organize setup panel grows with the rules list, Find duplicates remembers its window and uses a shorter summary, Quick rename shows long new names, and Options is more compact).
+- **3.1.13** is a pre-release on `v3-organimizer`: Quick rename can rename a list of files you drop from Explorer, even from different folders. See [Quick rename](quick-rename.md#dropped-files-list-3113).
 
 ![The Organimizer main window on the Organize tab. The header shows the app icon, name and version. Step 1 has a folder path, Browse and Recent. Step 2 lists rename rules with Add rule and a preset box. Step 3 has Sort into date folders switched on. The preview table is empty below.](images/main-window.png)
 

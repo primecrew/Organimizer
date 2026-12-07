@@ -723,7 +723,7 @@ SETTINGS: Organimizer.ini
   blocks Apply until fixed. Delete the file to reset everything.
 
 CHANGES IN 3.1.12
-  Pre-release on v3-organimizer (UI layout polish). The Organize setup
+  Official Latest release (UI layout polish). The Organize setup
   panel (steps 1-3) grows with the rules list so the Output folder stays
   visible; a height you drag is still remembered. Find duplicates uses
   a shorter wrapping summary and remembers its window size and position
@@ -732,8 +732,7 @@ CHANGES IN 3.1.12
   shows the full name on hover. Options is more compact, with File dates
   beside File names and TMDB beside Date detection when the window is
   wide enough. Clipped-text fixes at the 760x480 minimum size. The
-  Latest GitHub release remains 3.1.11. master is unchanged. No
-  OpenSubtitles support in this release.
+  No OpenSubtitles support in this release.
 
 CHANGES IN 3.1.11
   Official Latest release of the 3.1.9 and 3.1.10 features: Check for

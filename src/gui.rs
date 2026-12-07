@@ -1694,7 +1694,9 @@ impl eframe::App for App {
         {
             match self.mode {
                 Mode::Organize => self.set_folder(p),
-                Mode::Quick => self.quick_set_source(p),
+                // 3.1.13: on Quick rename, every dropped file / folder goes
+                // into the "Dropped files" list.
+                Mode::Quick => self.quick_add_dropped(&dropped),
                 Mode::Plex => self.plex_set_source(p),
                 Mode::Games => self.games_set_source(p),
             }
@@ -1724,10 +1726,15 @@ impl eframe::App for App {
                 egui::Id::unique("organimizer-drop-overlay"),
             ));
             painter.rect_filled(rect, 0.0, Color32::from_black_alpha(160));
+            let overlay = if self.mode == Mode::Quick {
+                "Drop photos, videos or folders to add them to the Quick rename list"
+            } else {
+                "Drop a folder to select it"
+            };
             painter.text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
-                "Drop a folder to select it",
+                overlay,
                 FontId::proportional(self.s.font_size * 1.8),
                 Color32::WHITE,
             );

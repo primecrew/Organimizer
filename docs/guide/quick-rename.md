@@ -17,6 +17,24 @@ It does not replace the [Organize](organize.md) tab. Organize still has the full
 7. Check the live preview (current name, new name, date and its source). Nothing is renamed until you click **Apply** and confirm.
 8. **Undo last run** puts the original names back. An undo log is written first, same as on the other tabs. **Keep original dates** (on by default) is the same option as everywhere else.
 
+## Dropped files list (3.1.13)
+
+Instead of one folder, you can rename a **list** of photos and videos that you pick yourself, even from different folders.
+
+![The Quick rename tab with Source set to Dropped files. Four photos and videos from two folders (A and B) are listed in drop order, with Add files, Remove selected, Clear, Up, Down and a Sort box above the list. A note says “Added 4 files — 2 skipped (not photo/video)”. The preview below shows new names numbered per folder: A has 001 and 002, B has 001 and 002. The Apply button says 4 files (4 renamed).](images/quick-rename-dropped-files.png)
+
+1. On the Quick rename tab, step 1 starts with **Source: Folder | Dropped files**. **Folder** is the usual behaviour.
+2. Drag photos, videos or folders from Explorer onto the window. The source switches to **Dropped files** and the files appear in the list, in the order you dropped them. You can also click **Add files…** and pick several files in the file dialog.
+3. A dropped **folder** adds the photos and videos in it (and in its subfolders when **Include subfolders** is on). Other files are skipped, and a short note says so, for example **3 skipped (not photo/video)**. Files that are already in the list are ignored.
+4. Arrange the list: **Sort** by **As dropped**, **Name** or **Date**. To move files by hand, tick them and click **▲ Up** or **▼ Down**. **Remove selected** takes ticked files out of the list and **Clear** empties it; neither changes anything on disk.
+5. The preview below shows the new names in list order. The counter follows the list order too, counted per containing folder (or per folder and day with the **Per day** counter).
+6. Click **Apply** and confirm. Each file is renamed **in its own folder**, so files from different folders stay where they are. Clash suffixes, no overwrite, **Use standard extensions** and **Check for duplicates** work as in Folder mode; **Move to `_Duplicates`** puts an extra in a `_Duplicates` folder beside that file.
+7. **Undo last run** restores the original names, also across several folders. After Apply or Undo the list shows the new (or restored) names, so you can keep working with it.
+
+If a listed file is deleted or moved before you click Apply, it is skipped with a note (**Missing or moved**) instead of an error. The list and the source choice are kept for the current session only; they are not saved in Organimizer.ini.
+
+To go back to renaming a whole folder, choose **Folder** at the top of step 1 (or pick a folder with **Browse…**).
+
 ## Types
 
 The type row is a set of checkboxes, similar to the type filter in Everything by voidtools. You can tick more than one and run again for another type if you prefer.
