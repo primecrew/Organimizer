@@ -74,6 +74,10 @@ pub struct PlexSettings {
     /// files) next to their video, named `<video>.<lang>[.sdh|.forced].ext`.
     /// On by default. Off keeps Rename-only subtitles in their own folder.
     pub pickup_subtitles: bool,
+    /// 3.1.14: when a movie or show already has its own folder
+    /// (`Some.Movie.2010.1080p.BluRay\`), rename that folder to
+    /// `Title (Year)` instead of nesting a new folder inside it. On by default.
+    pub rename_own_folders: bool,
 }
 
 impl Default for PlexSettings {
@@ -92,6 +96,7 @@ impl Default for PlexSettings {
             rename_only: true,
             recent: Vec::new(),
             pickup_subtitles: true,
+            rename_own_folders: true,
         }
     }
 }
@@ -181,6 +186,34 @@ impl Theme {
     }
 }
 
+/// Tools › Plex artwork export (`[PlexArtwork]`, 3.1.14). The token is
+/// stored only in the ini, on this PC; `Debug` masks it.
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct PlexArtSettings {
+    /// e.g. `http://truenas:32400`
+    pub server_url: String,
+    /// X-Plex-Token (plain text in the ini only; never logged).
+    pub token: String,
+    /// Plex path prefix -> Windows path prefix, longest wins.
+    pub mappings: Vec<crate::plex_art::Mapping>,
+    /// Last library chosen (Plex section key).
+    pub section: String,
+}
+
+impl std::fmt::Debug for PlexArtSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PlexArtSettings")
+            .field("server_url", &self.server_url)
+            .field("token", &if self.token.is_empty() { "" } else { "(set)" })
+            .field("mappings", &self.mappings)
+            .field("section", &self.section)
+            .finish()
+    }
+}
+
+/// Most path mappings kept in the ini.
+pub const MAX_ART_MAPPINGS: usize = 12;
+
 /// Tools › Find duplicates (`[FindDuplicates]`, 3.1.9).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FindDupSettings {
@@ -257,6 +290,8 @@ pub struct Settings {
     pub quick: QuickSettings,
     /// Tools › Find duplicates (`[FindDuplicates]`, 3.1.9).
     pub find_dups: FindDupSettings,
+    /// Tools › Plex artwork export (`[PlexArtwork]`, 3.1.14).
+    pub plex_art: PlexArtSettings,
     /// Last top-level tab: "organize", "plex", "games" or "quick".
     pub mode: String,
     /// 3.0.6: last folders used on the Organize tab, most recent first
@@ -300,6 +335,7 @@ impl Default for Settings {
             games: GameSettings::default(),
             quick: QuickSettings::default(),
             find_dups: FindDupSettings::default(),
+            plex_art: PlexArtSettings::default(),
             mode: "organize".into(),
             recent_folders: Vec::new(),
             check_for_updates: true,
@@ -644,6 +680,9 @@ impl Settings {
         if let Some(v) = pget("pickup_subtitles").and_then(parse_bool) {
             p.pickup_subtitles = v;
         }
+        if let Some(v) = pget("rename_own_folders").and_then(parse_bool) {
+            p.rename_own_folders = v;
+        }
         p.recent = recent_from(d.get("plex"));
         s.recent_folders = recent_from(d.get("general"));
         let g = &mut s.games;
@@ -771,6 +810,21 @@ impl Settings {
         }
         if let Some(v) = fget("height").and_then(|v| crate::window_state::parse_num(v, 150.0, 10_000.0)) {
             s.find_dups.window_h = Some(v.round() as i32);
+        }
+        let aget = |k: &str| get("plexartwork", k);
+        if let Some(v) = aget("server_url") {
+            s.plex_art.server_url = v.trim().to_string();
+        }
+        if let Some(v) = aget("token") {
+            s.plex_art.token = crate::plex_art::clean_token(v);
+        }
+        if let Some(v) = aget("section") {
+            s.plex_art.section = v.trim().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+        }
+        for i in 1..=MAX_ART_MAPPINGS {
+            if let Some(m) = aget(&format!("map{i}")).and_then(crate::plex_art::Mapping::from_ini) {
+                s.plex_art.mappings.push(m);
+            }
         }
         if let Some(v) = get("window", "mode").filter(|v| matches!(*v, "organize" | "plex" | "games" | "quick")) {
             s.mode = v.to_string();
@@ -1294,6 +1348,12 @@ mode = {plex_mode}
 ; subtitles in their own folder (the pre-3.1.4 behaviour).
 ; Allowed: true / false.
 pickup_subtitles = {pickup_subtitles}
+; When a movie or show already has its own folder (only that title plus
+; subtitles, nfo files and artwork inside), rename that folder to
+; Title (Year) instead of creating a new folder inside it. Folders that
+; hold other files are left as they are. Default: true.
+; Allowed: true / false.
+rename_own_folders = {rename_own_folders}
 ; Last folders used on the Plex tab (Recent list), most recent first,
 ; at most 4. Default: empty
 {plex_recent}
@@ -1419,6 +1479,24 @@ width = {find_dups_w}
 height = {find_dups_h}
 
 ; ---------------------------------------------------------------------------
+; [PlexArtwork] - Tools › Plex artwork export (advanced, 3.1.14)
+; ---------------------------------------------------------------------------
+[PlexArtwork]
+; Your Plex Media Server address, e.g. http://truenas:32400. Default: empty
+server_url = {art_url}
+; YOUR OWN Plex token (X-Plex-Token). It is stored only here, on this PC,
+; in plain text - do not share this file with it. Organimizer sends it
+; only to the server above, in a request header, and never writes it to a
+; log. Delete the value to forget it. Default: empty
+token = {art_token}
+; Last library used (Plex library number). Default: empty
+section = {art_section}
+; Path mappings: the folder as Plex sees it => the same folder on this PC,
+; map1 ... map{art_max}, e.g. map1 = /mnt/pool/movie => \\NAS\movie
+; The longest matching Plex path wins. Default: none
+{art_maps}
+
+; ---------------------------------------------------------------------------
 ; Presets: [Preset:Name] sections, saved from the app. Each holds a whole
 ; rule chain (ruleN keys as in [Rules]) plus the options include_subfolders,
 ; extensions, source, auto_order, ambiguous_order, fallback, folder_template
@@ -1428,6 +1506,19 @@ height = {find_dups_h}
 ; date source, auto_order, ambiguous_order, fallback). Default: both
 ; ---------------------------------------------------------------------------
 {presets}"#,
+            art_url = one(self.plex_art.server_url.trim()),
+            art_token = one(self.plex_art.token.trim()),
+            art_section = one(self.plex_art.section.trim()),
+            art_max = MAX_ART_MAPPINGS,
+            art_maps = self
+                .plex_art
+                .mappings
+                .iter()
+                .take(MAX_ART_MAPPINGS)
+                .enumerate()
+                .map(|(i, m)| format!("map{} = {}", i + 1, one(&m.to_ini())))
+                .collect::<Vec<_>>()
+                .join("\n"),
             last_folder = one(&self.last_folder),
             include_subfolders = self.include_subfolders,
             keep_original_dates = self.keep_original_dates,
@@ -1489,6 +1580,7 @@ height = {find_dups_h}
             episode_titles = self.plex.episode_titles,
             plex_mode = if self.plex.rename_only { "rename_only" } else { "full_sort" },
             pickup_subtitles = self.plex.pickup_subtitles,
+            rename_own_folders = self.plex.rename_own_folders,
             plex_recent = recent_ini(&self.plex.recent),
             games_source = one(&self.games.source),
             games_sub = self.games.include_subfolders,
@@ -2537,6 +2629,7 @@ mod tests {
             rename_only: true,
             recent: vec!["D:\\Downloads".into(), "E:\\TV\\Lost".into()],
             pickup_subtitles: false,
+            rename_own_folders: false,
         };
         s.mode = "plex".into();
         s.games = GameSettings {
@@ -2770,6 +2863,33 @@ month_folder = false
             (vec!["C:\\Pics".into()], vec!["M:\\Rips".into()], vec!["D:\\Shots".into()], Vec::<String>::new())
         );
         assert!(old.plex.rename_only, "Rename only is the default mode");
+    }
+
+    #[test]
+    fn plex_artwork_and_own_folder_settings_round_trip() {
+        let d = Settings::default();
+        assert!(d.plex.rename_own_folders, "own-folder rename is on by default");
+        assert!(d.plex_art.token.is_empty() && d.plex_art.mappings.is_empty());
+        let text = d.to_ini();
+        assert!(text.contains("[PlexArtwork]") && text.contains("rename_own_folders = true"));
+        let mut s = Settings::default();
+        s.plex.rename_own_folders = false;
+        s.plex_art.server_url = "http://truenas:32400".into();
+        s.plex_art.token = "Zz9yXw8vUt7s".into();
+        s.plex_art.section = "7".into();
+        s.plex_art.mappings = vec![
+            crate::plex_art::Mapping { plex: "/mnt/pool/movie".into(), local: r"\\NAS\movie".into() },
+            crate::plex_art::Mapping { plex: "/mnt/pool/movie2".into(), local: r"\\NAS\movie2".into() },
+        ];
+        let text = s.to_ini();
+        assert!(text.contains(r"map2 = /mnt/pool/movie2 => \\NAS\movie2"), "{text}");
+        assert_eq!(Settings::from_ini(&text), s);
+        // Debug never prints the token
+        let dbg = format!("{s:?}");
+        assert!(!dbg.contains("Zz9yXw8vUt7s"), "{dbg}");
+        // a whole pasted URL in the ini still yields just the token
+        let t = text.replace("token = Zz9yXw8vUt7s", "token = http://x/?X-Plex-Token=Zz9yXw8vUt7s&a=1");
+        assert_eq!(Settings::from_ini(&t).plex_art.token, "Zz9yXw8vUt7s");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-# Organimizer 3.1.13
+# Organimizer 3.1.14
 
 By PrimeCrew Software. Formerly **PhotoSorter** (2.x; the last PhotoSorter
 release is [v2.0.5](https://github.com/primecrew/Organimizer/releases/tag/v2.0.5)).
@@ -17,6 +17,9 @@ with four tabs:
   folders. **Move subtitles next to videos** (3.1.4, on by default) picks up
   files from a `Subs` / `Subtitles` folder (and loose scene-named files) and
   places them next to their video as `<video>.<lang>[.sdh|.forced].ext`.
+  **Rename own folders in place** (3.1.14, on by default) renames a folder
+  that already holds one movie or show (`Some.Movie.2010.1080p.BluRay\`)
+  to `Some Movie (2010)\` instead of nesting a new folder inside it.
 - **Game Screenshots** (3.1.1) – finds Steam screenshot names
   (`270880_20261121133319_1.png`), looks up the game on Steam's public store
   listing (no API key; results cached in `steam-games.json` beside the INI),
@@ -34,8 +37,9 @@ Everything is shown in a preview first, nothing is ever overwritten or
 deleted, and the last run can be undone.
 
 > **Branch note:** 3.1.12 (UI layout polish) is the official Latest release.
-> 3.1.13 is a pre-release on `v3-organimizer` (Quick rename: dropped files
-> list).
+> 3.1.13 (Quick rename: dropped files list) and 3.1.14 (Movies & TV:
+> rename own folders in place; Tools › Plex artwork export) are
+> pre-releases on `v3-organimizer`.
 > OpenSubtitles stays on `feature/opensubtitles` and is not in this
 > release.
 >
@@ -60,6 +64,14 @@ deleted, and the last run can be undone.
   subfolders on by default) for exact duplicate photos and videos.
   Leave in place is report only; or Move to `_Duplicates` in that folder.
   Progress and cancel; nothing is deleted; Undo restores moves.
+- **Plex artwork export… (advanced)** (Tools menu, 3.1.14): reads the movie
+  posters and backgrounds from your Plex Media Server (address + your
+  X-Plex-Token) and saves them as `poster.jpg` / `fanart.jpg` next to each
+  movie (`<video>.jpg` / `<video>-fanart.jpg` when movies share a folder).
+  Path mappings (`/mnt/pool/movie` ⏵ `\\NAS\movie`), preview first, never
+  overwrites (optional replace with backup), Undo last export. The token
+  is stored only in the ini, masked in the window, sent only as a request
+  header and never logged. Movie libraries only.
 - **Use standard extensions** (Tools › Options › File names, 3.1.10, on
   by default): `.jpeg` / `.jfif` / `.jpe` / `.jif` / `.jfi` (and
   uppercase `.JPG` / `.JPEG`) become `.jpg`; `.mpeg` / `.mpe` (and
@@ -141,15 +153,15 @@ deleted, and the last run can be undone.
   (no registry). PhotoSorter's `PhotoSorter.ini` is imported on first start
   and never modified.
 
-**Download (this pre-release, 3.1.13):** `Organimizer-v3.1.13-win64.zip` (portable) or
-`Organimizer-v3.1.13-setup.exe`. Official Latest remains [v3.1.12](https://github.com/primecrew/Organimizer/releases/tag/v3.1.12). (installer: Start Menu › PrimeCrew Software ›
+**Download (this pre-release, 3.1.14):** `Organimizer-v3.1.14-win64.zip` (portable) or
+`Organimizer-v3.1.14-setup.exe`. Official Latest remains [v3.1.12](https://github.com/primecrew/Organimizer/releases/tag/v3.1.12). (installer: Start Menu › PrimeCrew Software ›
 Organimizer, Add/Remove Programs "Organimizer"; it upgrades an installed
 PhotoSorter 2.x or Organimizer 3.0.0/3.0.1 and removes leftover program
 files, the old "PrimeCrew Organimizer" shortcut and a duplicate Add/Remove
 entry). Both contain README.txt, the offline user guide in `docs\`, LICENSE, COPYRIGHT and
 THIRD-PARTY-NOTICES.txt.
 
-End-user docs: `dist/v3.1.13/README.txt` (shipped as `README.txt` with a 3.1.13 build) and the packaged
+End-user docs: `dist/v3.1.14/README.txt` (shipped as `README.txt` with a 3.1.14 build) and the packaged
 HTML guide built from `docs/guide/` (shipped as `docs\index.html` next to the exe),
 together with `LICENSE`, `COPYRIGHT` and `dist/v3.1.0/THIRD-PARTY-NOTICES.txt` (generated at release; older copies are no longer kept in the tree); older versions' README.txt under `dist/v2.*` and `dist/v3.*`,
 v1 docs: `dist/README.txt`. Version history: [CHANGELOG.md](CHANGELOG.md).
@@ -309,7 +321,7 @@ THIRD-PARTY-NOTICES.txt from `cargo metadata`.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.1.0, 3.1.1, 3.1.2, 3.1.3, 3.1.4, 3.1.6, 3.1.7, 3.1.8, 3.1.9, 3.1.10, 3.1.11, 3.1.12, 3.1.13.
+See [CHANGELOG.md](CHANGELOG.md): 0.1.0 (v1.0), 2.0, 2.0.1, 2.0.2, 2.0.3, 2.0.4, 2.0.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.0.7, 3.0.8, 3.0.9, 3.1.0, 3.1.1, 3.1.2, 3.1.3, 3.1.4, 3.1.6, 3.1.7, 3.1.8, 3.1.9, 3.1.10, 3.1.11, 3.1.12, 3.1.13, 3.1.14.
 
 ## License
 

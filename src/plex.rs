@@ -2643,6 +2643,227 @@ pub fn empty_subs_folder_fixes(root: &Path, rows: &[Row], pickup_subtitles: bool
     out
 }
 
+// ---------------------------------------------------------------------------
+// 3.1.14: a movie's or show's own folder is renamed in place
+// (`Some.Movie.2010.1080p.BluRay\` -> `Some Movie (2010)\`) instead of
+// creating a new folder and moving the file into it.
+// ---------------------------------------------------------------------------
+
+/// A folder that holds exactly one movie or one show (plus extras,
+/// subtitles, nfo files and artwork), so it can be renamed where it is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnFolder {
+    pub dir: PathBuf,
+    /// `Title (Year)` (with ` {tmdb-ID}` when known), as Full sort would name it.
+    pub target: String,
+    /// Set when the folder holds other files: it is not renamed and its
+    /// files are sorted the old way (into a new folder).
+    pub problem: Option<String>,
+}
+
+/// Files that may sit in a movie / show folder without making it "mixed".
+fn is_own_folder_sidecar(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let ext = lower.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    if is_video(ext) || is_subtitle(ext) {
+        return true;
+    }
+    if matches!(ext, "nfo") || crate::filetypes::IMAGE_EXTS.contains(&ext) {
+        return true;
+    }
+    // Plex / Jellyfin theme music
+    lower.starts_with("theme.") && crate::filetypes::AUDIO_EXTS.contains(&ext)
+}
+
+/// Up to `limit` files under `dir` that are not media or the usual
+/// sidecars. Hidden / system files (desktop.ini, Thumbs.db...) and
+/// Organimizer's own undo logs are ignored.
+fn foreign_files(dir: &Path, limit: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    let mut seen = 0usize;
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for entry in rd.flatten() {
+            seen += 1;
+            if seen > 20_000 {
+                out.push("(too many files to check)".into());
+                return out;
+            }
+            let path = entry.path();
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_symlink() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if let Ok(m) = entry.metadata()
+                && crate::filetypes::is_hidden_or_system(&path, &m)
+            {
+                continue;
+            }
+            if ft.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let lower = name.to_ascii_lowercase();
+            let housekeeping = crate::filetypes::PROTECTED_NAMES.contains(&lower.as_str())
+                || crate::filetypes::PROTECTED_PREFIXES.iter().any(|p| lower.starts_with(p));
+            if housekeeping || is_own_folder_sidecar(&name) {
+                continue;
+            }
+            out.push(name);
+            if out.len() >= limit {
+                return out;
+            }
+        }
+    }
+    out
+}
+
+/// The movie / show folder a video row belongs to (Season folders and disc
+/// structures unwrapped).
+fn own_candidate(r: &Row) -> Option<PathBuf> {
+    match r.analysis.kind {
+        Kind::Movie => Some(unit_dir(&r.source)),
+        Kind::Episode => Some(show_folder(&r.source)),
+        _ => None,
+    }
+}
+
+/// Folders inside (or equal to) `root` that hold exactly one movie or one
+/// show. In Full sort only titles that stay in the scanned folder count
+/// (a separate library folder still gets the old behaviour). A folder that
+/// also holds unrelated files is returned with a `problem` and is left as
+/// it is.
+pub fn own_folders(root: &Path, rows: &[Row], dest: &Destination, mode: PlexMode) -> Vec<OwnFolder> {
+    let key = |p: &Path| p.to_string_lossy().to_lowercase();
+    let videos: Vec<&Row> = rows.iter().filter(|r| r.subtitle_of.is_none()).collect();
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for r in &videos {
+        if !r.include || missing(&r.analysis).is_some() {
+            continue;
+        }
+        if mode == PlexMode::FullSort && dest.root_for(library_of(&r.analysis), root) != root {
+            continue;
+        }
+        let Some(d) = own_candidate(r) else { continue };
+        if !d.starts_with(root) || name_of(&d).is_empty() {
+            continue;
+        }
+        if seen.insert(key(&d)) {
+            candidates.push(d);
+        }
+    }
+    let mut out: Vec<OwnFolder> = Vec::new();
+    for d in candidates {
+        let inside: Vec<&&Row> = videos.iter().filter(|r| r.source.starts_with(&d)).collect();
+        let mut title: Option<(Kind, String, &Analysis)> = None;
+        let mut mixed = false;
+        for r in &inside {
+            let a = &r.analysis;
+            match a.kind {
+                Kind::Extra | Kind::Skip => continue,
+                Kind::Movie | Kind::Episode => {}
+            }
+            if missing(a).is_some() {
+                mixed = true;
+                break;
+            }
+            match &title {
+                None => title = Some((a.kind, norm(&a.title), a)),
+                Some((k, t, first)) => {
+                    if *k != a.kind || *t != norm(&a.title) {
+                        mixed = true;
+                        break;
+                    }
+                    if a.kind == Kind::Movie && a.year.is_some() && first.year.is_some() && a.year != first.year {
+                        mixed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if mixed {
+            continue; // several titles: the old behaviour
+        }
+        let Some((_, _, a)) = title else { continue };
+        let Some(top) = relative_path(a, ".mkv").and_then(|p| p.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned()))
+        else {
+            continue;
+        };
+        let foreign = foreign_files(&d, 3);
+        let problem = if foreign.is_empty() {
+            None
+        } else {
+            Some(format!(
+                "Also holds other files ({}): folder name left as it is{}",
+                foreign.join(", "),
+                if mode == PlexMode::FullSort { "; the video goes into a new Title (Year) folder as before" } else { "" }
+            ))
+        };
+        out.push(OwnFolder { dir: d, target: top, problem });
+    }
+    out.sort_by_key(|o| std::cmp::Reverse(o.dir.components().count()));
+    out
+}
+
+/// Folder renames for [`own_folders`]: ticked by default, never onto an
+/// existing name (that clash is shown and skipped). The scanned folder
+/// itself is offered unticked, like [`starting_folder_fix`]. Folders that
+/// hold other files are listed with their problem so the preview shows why.
+pub fn own_folder_fixes(root: &Path, owns: &[OwnFolder]) -> Vec<FolderFix> {
+    let key = |p: &Path| p.to_string_lossy().to_lowercase();
+    let mut targets: HashSet<String> = HashSet::new();
+    let mut out = Vec::new();
+    for o in owns {
+        let want = safe_component(&o.target);
+        if want.is_empty() {
+            continue;
+        }
+        let is_root = o.dir == root;
+        if name_of(&o.dir) == want && o.problem.is_none() {
+            continue;
+        }
+        let to = o.dir.with_file_name(&want);
+        let mut fix = FolderFix {
+            from: o.dir.clone(),
+            to: to.clone(),
+            why: if is_root {
+                format!(
+                    "the scanned folder holds only this title; optional rename to \"{want}\" \
+                     (unticked; if you tick it, the undo log is written beside the folder)"
+                )
+            } else {
+                "the folder holds only this title: renamed in place (no new folder)".into()
+            },
+            include: !is_root,
+            problem: o.problem.clone(),
+            remove_if_empty: false,
+        };
+        if fix.problem.is_none() {
+            if name_of(&o.dir) == want {
+                continue;
+            }
+            if to.exists() && !same_file(&o.dir, &to) {
+                fix.problem = Some("A folder or file with that name already exists: left as it is".into());
+            } else if !targets.insert(key(&to)) {
+                fix.problem = Some("Another folder gets the same name: left as it is".into());
+            }
+        }
+        if fix.problem.is_some() {
+            fix.include = false;
+        }
+        out.push(fix);
+    }
+    out
+}
+
+/// Folders whose files are planned in place (own folders without a problem).
+pub fn in_place_dirs(owns: &[OwnFolder]) -> Vec<PathBuf> {
+    owns.iter().filter(|o| o.problem.is_none()).map(|o| o.dir.clone()).collect()
+}
+
 /// Where the files go. `None` = in place (inside the scanned folder).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Destination {
@@ -2690,6 +2911,25 @@ pub fn build_plan_opts(
     episode_titles: bool,
     pickup_subtitles: bool,
 ) -> Plan {
+    build_plan_in_place(root, rows, dest, mode, fixes, episode_titles, pickup_subtitles, &[])
+}
+
+/// [`build_plan_opts`] where videos under one of `in_place` (own movie /
+/// show folders, 3.1.14) stay in that folder in Full sort: the leading
+/// `Title (Year)` folder is dropped and the folder itself is renamed by its
+/// [`FolderFix`] instead (`Season NN` folders are still created inside a
+/// show folder).
+#[allow(clippy::too_many_arguments)]
+pub fn build_plan_in_place(
+    root: &Path,
+    rows: &[Row],
+    dest: &Destination,
+    mode: PlexMode,
+    fixes: &[FolderFix],
+    episode_titles: bool,
+    pickup_subtitles: bool,
+    in_place: &[PathBuf],
+) -> Plan {
     let rename_only = mode == PlexMode::RenameOnly;
     let mut reserved: HashSet<String> = HashSet::new();
     let key = |p: &Path| p.to_string_lossy().to_lowercase();
@@ -2728,8 +2968,12 @@ pub fn build_plan_opts(
             Some(a)
         };
         let analysis = naming.as_ref().unwrap_or(&r.analysis);
+        let own = if rename_only { None } else { in_place.iter().find(|d| r.source.starts_with(d)) };
         let (lib_root, rel) = match r.subtitle_of {
-            None => video_lib_and_rel(analysis, &r.source, root, dest, mode),
+            None => match own {
+                Some(d) => video_in_own_folder(analysis, &r.source, d),
+                None => video_lib_and_rel(analysis, &r.source, root, dest, mode),
+            },
             Some(v) => match video_final.get(&v) {
                 Some((_, vp)) if rename_only && !pickup_subtitles => {
                     // Opt-out: a subtitle stays in its own folder, named after its video.
@@ -2820,6 +3064,30 @@ fn video_lib_and_rel(
     let rel =
         relative_path(analysis, ext).map(|rel| if strip { strip_leading_title_folder(rel, analysis) } else { rel });
     (lib_root, rel)
+}
+
+/// Full sort inside an own folder: the path relative to that folder, with
+/// the leading `Title (Year)` dropped (the folder is renamed instead).
+fn video_in_own_folder(analysis: &Analysis, source: &Path, own: &Path) -> (PathBuf, Option<PathBuf>) {
+    let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let (_, ext) = split_name(&name);
+    if analysis.kind == Kind::Extra && in_extras_folder(source) {
+        if let Some(rel) = extras_keep_rel(source, analysis, true) {
+            // keep the extras folder where it is (it may be nested deeper)
+            let here = dir_of(source);
+            let rel_here = here.strip_prefix(own).map(Path::to_path_buf).unwrap_or_default();
+            let fname = rel.file_name().map(PathBuf::from).unwrap_or_default();
+            return (own.to_path_buf(), Some(rel_here.join(fname)));
+        }
+        return (dir_of(source), Some(PathBuf::from(name)));
+    }
+    let rel = relative_path(analysis, ext).map(|rel| {
+        let mut comps = rel.components();
+        comps.next();
+        let rest = comps.as_path().to_path_buf();
+        if rest.as_os_str().is_empty() { rel } else { rest }
+    });
+    (own.to_path_buf(), rel)
 }
 
 fn folder_fix_item(f: &FolderFix) -> PlanItem {
@@ -4364,5 +4632,178 @@ mod starting_folder_and_extras_tests {
         let ex = find(&plan, "The.Expanse.S01E01.Deleted.mkv");
         assert_eq!(ex.status, Status::AlreadySorted);
         assert_eq!(ex.dest_path, root.join("The Expanse (2015)/Deleted Scenes/The.Expanse.S01E01.Deleted.mkv"));
+    }
+}
+
+/// 3.1.14: a movie's / show's own folder is renamed in place.
+#[cfg(test)]
+mod own_folder_tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+
+    fn touch(p: &Path) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, b"x").unwrap();
+    }
+
+    fn scan(root: &Path, mode: PlexMode) -> Vec<Row> {
+        let mut files = vec![];
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() { stack.push(p) } else { files.push(p) }
+            }
+        }
+        files.sort();
+        analyze_files_mode(root, &files, mode)
+    }
+
+    fn plan_and_run(root: &Path, mode: PlexMode) -> (Vec<FolderFix>, crate::ops::RunReport) {
+        let rows = scan(root, mode);
+        let dest = Destination::default();
+        let owns = own_folders(root, &rows, &dest, mode);
+        let fixes = own_folder_fixes(root, &owns);
+        let inplace = in_place_dirs(&owns);
+        let plan = build_plan_in_place(root, &rows, &dest, mode, &fixes, true, true, &inplace);
+        let rep = crate::ops::execute(&plan, &AtomicBool::new(false), &mut |_, _, _| {});
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        (fixes, rep)
+    }
+
+    #[test]
+    fn movie_folder_is_renamed_in_place_and_undone() {
+        for mode in [PlexMode::FullSort, PlexMode::RenameOnly] {
+            let d = tempfile::tempdir().unwrap();
+            let root = d.path().join("Movies");
+            let m = root.join("Inception.2010.1080p.BluRay.x264");
+            touch(&m.join("Inception.2010.1080p.BluRay.x264.mkv"));
+            touch(&m.join("Inception.2010.1080p.BluRay.x264.eng.srt"));
+            touch(&m.join("movie.nfo"));
+            touch(&m.join("poster.jpg"));
+            let (fixes, rep) = plan_and_run(&root, mode);
+            assert_eq!(fixes.len(), 1, "{mode:?} {fixes:?}");
+            assert!(fixes[0].include);
+            let new = root.join("Inception (2010)");
+            assert!(new.join("Inception (2010).mkv").is_file(), "{mode:?}");
+            assert!(new.join("Inception (2010).en.srt").is_file(), "{mode:?}");
+            assert!(new.join("poster.jpg").is_file() && new.join("movie.nfo").is_file());
+            assert!(!m.exists());
+            // no nested "Inception (2010)/Inception (2010)"
+            assert!(!new.join("Inception (2010)").exists());
+            let u = crate::ops::undo(&rep.undo_log.unwrap(), &mut |_, _| {});
+            assert!(u.errors.is_empty(), "{:?}", u.errors);
+            assert!(m.join("Inception.2010.1080p.BluRay.x264.mkv").is_file());
+            assert!(m.join("poster.jpg").is_file());
+            assert!(!new.exists());
+        }
+    }
+
+    #[test]
+    fn show_folder_is_renamed_and_season_folders_created() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("TV");
+        let s = root.join("Lost.2004.Complete.720p");
+        touch(&s.join("Lost.2004.S01E01.720p.mkv"));
+        touch(&s.join("Lost.2004.S01E02.720p.mkv"));
+        touch(&s.join("Lost.2004.S02E01.720p.mkv"));
+        let (fixes, _) = plan_and_run(&root, PlexMode::FullSort);
+        assert_eq!(fixes.len(), 1, "{fixes:?}");
+        let new = root.join("Lost (2004)");
+        assert!(new.join("Season 01/Lost (2004) - s01e01.mkv").is_file());
+        assert!(new.join("Season 02/Lost (2004) - s02e01.mkv").is_file());
+        assert!(!s.exists());
+        assert!(!new.join("Lost (2004)").exists());
+    }
+
+    #[test]
+    fn several_movies_in_one_folder_fall_back_to_nesting() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("Movies");
+        touch(&root.join("Mixed/Inception.2010.mkv"));
+        touch(&root.join("Mixed/Heat.1995.mkv"));
+        let rows = scan(&root, PlexMode::FullSort);
+        let owns = own_folders(&root, &rows, &Destination::default(), PlexMode::FullSort);
+        assert!(owns.is_empty(), "{owns:?}");
+        let (_, _) = plan_and_run(&root, PlexMode::FullSort);
+        assert!(root.join("Inception (2010)/Inception (2010).mkv").is_file());
+        assert!(root.join("Heat (1995)/Heat (1995).mkv").is_file());
+    }
+
+    #[test]
+    fn loose_movie_in_scanned_folder_is_nested_as_before() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("Downloads");
+        touch(&root.join("Heat.1995.mkv"));
+        touch(&root.join("Inception.2010.mkv"));
+        let (fixes, _) = plan_and_run(&root, PlexMode::FullSort);
+        assert!(fixes.is_empty());
+        assert!(root.join("Heat (1995)/Heat (1995).mkv").is_file());
+    }
+
+    #[test]
+    fn folder_with_other_files_is_flagged_and_not_renamed() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("Movies");
+        let m = root.join("Heat.1995.1080p");
+        touch(&m.join("Heat.1995.1080p.mkv"));
+        touch(&m.join("setup.exe"));
+        let (fixes, _) = plan_and_run(&root, PlexMode::FullSort);
+        assert_eq!(fixes.len(), 1);
+        assert!(!fixes[0].include);
+        assert!(fixes[0].problem.as_deref().unwrap().contains("setup.exe"));
+        assert!(m.join("setup.exe").is_file());
+        // old behaviour for the movie itself
+        assert!(m.join("Heat (1995)/Heat (1995).mkv").is_file() || root.join("Heat (1995)/Heat (1995).mkv").is_file());
+    }
+
+    #[test]
+    fn clash_with_existing_folder_is_skipped_never_overwritten() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("Movies");
+        let m = root.join("Heat.1995.1080p");
+        touch(&m.join("Heat.1995.1080p.mkv"));
+        std::fs::create_dir_all(root.join("Heat (1995)")).unwrap();
+        touch(&root.join("Heat (1995)/keep.txt"));
+        let (fixes, _) = plan_and_run(&root, PlexMode::FullSort);
+        assert_eq!(fixes.len(), 1);
+        assert!(fixes[0].problem.is_some() && !fixes[0].include);
+        assert!(m.join("Heat (1995).mkv").is_file(), "file renamed inside its own folder");
+        assert!(root.join("Heat (1995)/keep.txt").is_file());
+    }
+
+    #[test]
+    fn scanned_folder_itself_is_offered_unticked() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("Heat.1995.1080p");
+        touch(&root.join("Heat.1995.1080p.mkv"));
+        let (fixes, _) = plan_and_run(&root, PlexMode::FullSort);
+        assert_eq!(fixes.len(), 1);
+        assert!(!fixes[0].include);
+        assert!(root.join("Heat (1995).mkv").is_file());
+    }
+
+    #[test]
+    fn extras_folder_moves_with_the_renamed_movie_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("Movies");
+        let m = root.join("Heat.1995.1080p");
+        touch(&m.join("Heat.1995.1080p.mkv"));
+        touch(&m.join("Featurettes/Making.Of.mkv"));
+        let (fixes, _) = plan_and_run(&root, PlexMode::FullSort);
+        assert_eq!(fixes.len(), 1, "{fixes:?}");
+        let new = root.join("Heat (1995)");
+        assert!(new.join("Heat (1995).mkv").is_file());
+        assert!(new.join("Featurettes/Making.Of.mkv").is_file(), "{:?}", std::fs::read_dir(&new).unwrap().map(|e| e.unwrap().path()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn sidecar_rules() {
+        for ok in ["a.mkv", "a.srt", "movie.nfo", "poster.jpg", "fanart.png", "theme.mp3"] {
+            assert!(is_own_folder_sidecar(ok), "{ok}");
+        }
+        for bad in ["setup.exe", "notes.docx", "song.mp3", "a.zip"] {
+            assert!(!is_own_folder_sidecar(bad), "{bad}");
+        }
     }
 }

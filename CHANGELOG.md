@@ -4,6 +4,61 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.1.14 – Movies & TV: rename own folders in place; Plex artwork export (branch `v3-organimizer`, pre-release)
+- **Movies & TV: a movie's or show's own folder is renamed in place.**
+  When a folder already holds just one movie (for example
+  `Some.Movie.2010.1080p.BluRay\` with the movie, its subtitles, an `.nfo`
+  and artwork) or one show, Organimizer now renames **that folder** to
+  `Some Movie (2010)` (or `Show (Year)`) instead of creating a new
+  `Some Movie (2010)\` folder and moving the file into it. In Full sort,
+  `Season NN` folders are still created inside a show folder. Works in
+  both modes.
+- These renames are listed under **Folder renames** above the file list,
+  **ticked** by default (untick one to keep that folder name). The scanned
+  folder itself is still offered unticked, as before. They are renamed
+  after the files, deepest first, and **Undo last run** puts the old names
+  back.
+- Only folders whose contents are video, subtitles, `.nfo`, images and
+  theme music are renamed. A folder that also holds other files (for
+  example `setup.exe` or a `.txt`) is shown in amber with the file names
+  and left as it is; its video is handled the way it was before.
+- Loose files and folders that hold several movies still get a new
+  `Title (Year)` folder each (unchanged). Full sort into separate
+  **Library folders** is unchanged too.
+- Never overwrites: if the new folder name already exists, the row is
+  amber, the folder is not renamed, and the files are still renamed inside
+  it.
+- New option next to **Episode titles**: **Rename own folders in place**
+  (on by default; `[Plex] rename_own_folders` in the ini). Off brings back
+  the old behaviour (always a new folder).
+- **Tools › Plex artwork export… (advanced).** Enter your Plex server
+  address (for example `http://truenas:32400`) and your Plex token
+  (X-Plex-Token; short instructions next to the field), pick a movie
+  library and click **Preview**. Organimizer lists every movie with the
+  file it would write: `poster.jpg` and `fanart.jpg` in the movie's
+  folder, or `<video name>.jpg` and `<video name>-fanart.jpg` when several
+  movies share a folder (or the movie lies directly in the library
+  folder).
+- **Path mappings** turn the paths Plex sees on the server into the same
+  folders on this PC, for example `/mnt/pool/movie` ⏵ `\\NAS\movie`. Add
+  as many as you need (`movie`, `movie2`, …); the longest match wins.
+  Movies without a matching mapping are listed as skipped, with their Plex
+  path.
+- Existing artwork is **never overwritten**: by default those rows are
+  skipped. **Replace existing artwork** (off) copies the old file to a
+  backup folder in the settings folder first. **Undo last export** deletes
+  only the files that export created (and only if they are unchanged) and
+  puts the backups back.
+- The token is stored only in `Organimizer.ini` on this PC
+  (`[PlexArtwork]`), masked in the window (Show / Forget buttons), sent
+  only to your server in a request header (never in a web address), and
+  never written to an undo log or status line. Clear messages for a wrong
+  token (401) or an unreachable address. 5 s connect / 20 s read timeouts.
+- TV libraries are not supported by the artwork export yet (movie
+  libraries only).
+- This is a pre-release on `v3-organimizer`. The Latest GitHub release
+  remains 3.1.12. `master` is unchanged.
+
 ## 3.1.13 – Quick rename: dropped files list (branch `v3-organimizer`, pre-release)
 - **Quick rename** has a **Source** choice at the top of step 1: **Folder**
   (the existing behaviour) or **Dropped files**. Drag photos, videos or

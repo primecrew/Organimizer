@@ -12,7 +12,7 @@ You check every proposal. Nothing is moved or renamed until you click **Apply** 
 
 1. Click the **Movies & TV** tab.
 2. **Source:** choose the folder with your movies or episodes (downloads, rips, or a library that needs a tidy-up) and click **Scan**. Nothing is changed. The Source box starts empty each time; **Recent** lists the last 4 folders you used.
-3. Pick the **mode** (see below) and, in Full sort, the **destination**. **Episode titles** and **Move subtitles next to videos** are on by default.
+3. Pick the **mode** (see below) and, in Full sort, the **destination**. **Episode titles**, **Move subtitles next to videos** and **Rename own folders in place** are on by default.
 4. Check the preview. Correct anything that is wrong. Tick or untick rows.
 5. Optionally **Look up** a title on TMDB if you have a key (see [Looking up titles on TMDB](lookup.md)).
 6. Click **Apply** and confirm.
@@ -27,7 +27,7 @@ If you change the mode after a scan, click **Rescan**.
 
 Use this when the folders are already right and only the **file names** need fixing. Most libraries are like this.
 
-- Nothing moves to another folder and no folder is created. Each file is renamed inside the folder it is in now.
+- Nothing moves to another folder and no folder is created. Each file is renamed inside the folder it is in now. A folder that holds just one movie or show can itself be renamed to `Title (Year)` (see [Own folders renamed in place](#own-folders-renamed-in-place-3114)).
 - The show name, year and `{tmdb-ID}` come from the show folder, and the season from the `Season NN` folder the file is in:
 
       Breaking Bad (2008)\Season 02\breaking.bad.s02e05.720p.mkv
@@ -61,13 +61,46 @@ If a scan has nothing to move or rename, Apply is disabled and the button says *
 
 Both modes use the same preview, Apply, Undo last run, and never-overwrite rules.
 
+## Own folders renamed in place (3.1.14)
+
+Downloads often arrive as one folder per movie, named like the release:
+
+    Some.Movie.2010.1080p.BluRay.x264-GROUP\
+        Some.Movie.2010.1080p.BluRay.x264-GROUP.mkv
+        Some.Movie.2010.1080p.BluRay.x264-GROUP.eng.srt
+        movie.nfo
+
+That folder **already is** the movie's folder. With **Rename own folders in place** on (the default), Organimizer renames **that folder** instead of creating a new folder inside it:
+
+    Some Movie (2010)\
+        Some Movie (2010).mkv
+        Some Movie (2010).en.srt
+        movie.nfo
+
+The same works for a show: `The.Expanse.S01.1080p.WEB\` becomes `The Expanse (2015)\`. In Full sort the `Season NN` folders are created inside it; in Rename only the files stay where they are.
+
+![Movies & TV in Full sort after scanning D:\Movies. Under Folder renames, Heat.1995.REMASTERED.720p.WEB-DL becomes Heat (1995) and Inception.2010.1080p.BluRay.x264-SPARKS becomes Inception (2010), both ticked. The Matrix folder is amber: it also holds Setup_Player.exe, so its name is left as it is. The list below shows the movies renamed inside their own folders, and loose movies going into new Title (Year) folders.](images/movies-tv-own-folders.png)
+
+How it decides:
+
+- The folder must hold **one** movie (plus its extras) or **one** show. Folders that hold several movies, and loose files in the scanned folder, get a new `Title (Year)` folder each, as before.
+- The folder may only contain video, subtitles, `.nfo` files, images (posters, fanart) and theme music. If it also holds anything else (for example `setup.exe`, a `.txt` or a `.zip`), the row is **amber** and lists those files. The folder name is left as it is, and the video is handled as before.
+- The new name is the one Full sort would use: `Title (Year)`, plus ` {tmdb-ID}` when TMDB confirmed the title and the tag option is on.
+- The rows appear under **Folder renames** above the file list, **ticked**. Untick a row to keep that folder's name. In Full sort the files still stay in that folder.
+- The folder you scanned is never renamed automatically. When it is the movie's own folder, it is offered as an **unticked** row, as before.
+- **Never overwrites:** when a folder with the new name already exists, the row is amber and the folder is not renamed. Its files are still renamed inside it.
+- Folders are renamed after the files, deepest first. **Undo last run** puts the old names back.
+- Full sort into separate **Library folders** is unchanged: the files move into your libraries.
+
+Turn **Rename own folders in place** off (next to Episode titles) to always create a new `Title (Year)` folder, the behaviour before 3.1.14. The setting is saved as `rename_own_folders` in the `[Plex]` section of the ini.
+
 ## Folder names and folder-fix rows
 
 Plex-style show folders are widely named `Show Title (yyyy)` (for example `Breaking Bad (2008)`), and movie folders `Movie Title (yyyy)` (for example `Heat (1995)`). A folder without the year still works and is not treated as a failure: the Why column mentions this format, and when the year is known (from the file name or a lookup) an **unticked folder fix** offers to add it.
 
 **When a folder looks wrong**, Organimizer does not guess. The row is marked amber with a note, for example a `Season 1` folder that is not inside a show folder, a movie that is not in its own folder, or a file name that names a different show than its folder. Use the side panel or **Look up** to set the right name.
 
-**Folder name fixes** appear as separate rows **above** the file list, **unticked** by default:
+**Folder name fixes** appear as separate rows **above** the file list (under **Folder renames**), **unticked** by default. The exception is the own-folder rename above, which is ticked:
 
 - `Season 2` → `Season 02`
 - `Specials` → `Season 00`

@@ -2,12 +2,12 @@
 
 [Back to the guide](README.md)
 
-Organimizer 3.1.13 runs on Windows 10 and 11. It is not code-signed, so Windows may show “Windows protected your PC” the first time. Click **More info › Run anyway** after checking the SHA-256 published with the release.
+Organimizer 3.1.14 runs on Windows 10 and 11. It is not code-signed, so Windows may show “Windows protected your PC” the first time. Click **More info › Run anyway** after checking the SHA-256 published with the release.
 
 ## Install or unzip
 
-- **Installer:** run `Organimizer-v3.1.13-setup.exe`. The default is a per-user install (no administrator rights) in `%LOCALAPPDATA%\Programs\Organimizer`. You can also install for everyone in Program Files. The Start Menu shortcut is **PrimeCrew Software › Organimizer**.
-- **Portable zip:** unzip `Organimizer-v3.1.13-win64.zip` anywhere you like and run `Organimizer.exe`. Nothing is written to the registry.
+- **Installer:** run `Organimizer-v3.1.14-setup.exe`. The default is a per-user install (no administrator rights) in `%LOCALAPPDATA%\Programs\Organimizer`. You can also install for everyone in Program Files. The Start Menu shortcut is **PrimeCrew Software › Organimizer**.
+- **Portable zip:** unzip `Organimizer-v3.1.14-win64.zip` anywhere you like and run `Organimizer.exe`. Nothing is written to the registry.
 
 Either way, this user guide sits in the `docs` folder next to `Organimizer.exe`. **Help › User Guide** (F1) opens `docs\index.html` in your browser.
 
@@ -39,6 +39,7 @@ Four tabs sit under the header:
 - **Game Screenshots** — scan a folder of Steam screenshots, check the game names and new file names, then rename in place or sort into date-prefixed game folders (default `2026_11 GameName`). **Game catalog…** lists every cached game even when no folder is scanned. See [Game Screenshots](game-screenshots.md).
 - **Quick rename** — rename a mixed folder of photos, videos, documents and (optionally) other types in place, with a prefix such as `My Crap From_` and a date / counter template. Optional **Check for duplicates** (next to Include subfolders, off by default) flags exact duplicate photos and videos; Leave in place still renames them. See [Quick rename](quick-rename.md).
 - **Find duplicates** — **Tools › Find duplicates…** scans a folder for exact duplicate photos and videos. Leave in place is report only; or move extras to `_Duplicates`. See [Find duplicates](find-duplicates.md).
+- **Plex artwork export (advanced)** — **Tools › Plex artwork export…** saves the posters and backgrounds from your Plex server as `poster.jpg` / `fanart.jpg` next to your movie files. See [Plex artwork export](plex-artwork.md).
 
 ![The Organize tab after choosing a folder. Browse, Recent and Favorites are at the top, the rule list in the middle, date-folder options under step 3, and a live preview of current and new names at the bottom.](images/organize-tab.png)
 

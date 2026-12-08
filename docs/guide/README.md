@@ -22,6 +22,7 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 - **3.1.11** is the official Latest release of the 3.1.9 and 3.1.10 features. Help and screenshots are updated to match.
 - **3.1.12** is the official Latest release (UI layout polish: the Organize setup panel grows with the rules list, Find duplicates remembers its window and uses a shorter summary, Quick rename shows long new names, and Options is more compact).
 - **3.1.13** is a pre-release on `v3-organimizer`: Quick rename can rename a list of files you drop from Explorer, even from different folders. See [Quick rename](quick-rename.md#dropped-files-list-3113).
+- **3.1.14** is a pre-release on `v3-organimizer`. On Movies & TV, a folder that already holds one movie or show is renamed in place to `Title (Year)` instead of getting a new folder inside it (on by default). See [Movies & TV](movies-and-tv.md#own-folders-renamed-in-place-3114). Also new: **Tools › Plex artwork export… (advanced)** saves your Plex posters and backgrounds as `poster.jpg` / `fanart.jpg` next to the movies. See [Plex artwork export](plex-artwork.md).
 
 ![The Organimizer main window on the Organize tab. The header shows the app icon, name and version. Step 1 has a folder path, Browse and Recent. Step 2 lists rename rules with Add rule and a preset box. Step 3 has Sort into date folders switched on. The preview table is empty below.](images/main-window.png)
 
@@ -31,12 +32,13 @@ You always check a preview first. Nothing changes on disk until you click **Appl
 2. [Organize](organize.md): choose a folder, file types, date folders, preview, Apply and Undo
 3. [Rename rules](rules.md): the rule list, every rule type, order, and worked examples
 4. [Presets](presets.md): save and load rule chains and folder options, and what “Loads” means
-5. [Movies & TV](movies-and-tv.md): Rename only or Full sort, naming, folder fixes, Episode titles, subtitle pickup, amber and red rows, Apply and Undo
+5. [Movies & TV](movies-and-tv.md): Rename only or Full sort, naming, own folders renamed in place, folder fixes, Episode titles, subtitle pickup, amber and red rows, Apply and Undo
 6. [Looking up titles on TMDB](lookup.md): the optional online lookup, and how to get a free API key
 7. [Game Screenshots](game-screenshots.md): Steam screenshot names, game-name cache, templates, numbering, folders, Apply and Undo
 8. [Quick rename](quick-rename.md): prefix, template syntax, type selector, counters, optional Check for duplicates, preview, Apply and Undo
 9. [Find duplicates](find-duplicates.md): Tools › Find duplicates…, scan a folder, Leave in place (report only) or Move to `_Duplicates`
-10. [Options, safety and shortcuts](options.md): appearance, updates, Keep original dates, File names (standard extensions), file types, portable or installed, what is never overwritten, keyboard shortcuts
+10. [Plex artwork export (advanced)](plex-artwork.md): Tools › Plex artwork export…, Plex token, path mappings, poster.jpg / fanart.jpg, never overwritten, Undo
+11. [Options, safety and shortcuts](options.md): appearance, updates, Keep original dates, File names (standard extensions), file types, portable or installed, what is never overwritten, keyboard shortcuts
 
 ## Opening this guide from the app
 

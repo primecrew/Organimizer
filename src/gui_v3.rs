@@ -811,12 +811,22 @@ impl App {
         };
         let mode = self.plex.scanned_mode;
         let old = std::mem::take(&mut self.plex.fixes);
+        // 3.1.14: a movie's / show's own folder is renamed in place (ticked)
+        let owns = if self.s.plex.rename_own_folders {
+            plex::own_folders(&root, &self.plex.rows, &self.plex_dest(), mode)
+        } else {
+            Vec::new()
+        };
+        let own_fixes = plex::own_folder_fixes(&root, &owns);
         if mode == PlexMode::RenameOnly {
             // recompute from the (possibly edited) rows; keep the user's ticks
             self.plex.fixes = plex::folder_fixes(&root, &self.plex.rows);
         } else {
             self.plex.fixes.clear();
         }
+        // own-folder renames win over the generic folder fixes for the same folder
+        self.plex.fixes.retain(|f| !own_fixes.iter().any(|o| o.from == f.from));
+        self.plex.fixes.extend(own_fixes);
         if let Some(f) = plex::starting_folder_fix(&root, &self.plex.rows) {
             if !self.plex.fixes.iter().any(|e| e.from == f.from) {
                 self.plex.fixes.push(f);
@@ -834,10 +844,13 @@ impl App {
         }
         self.plex.fixes.sort_by_key(|f| std::cmp::Reverse(f.from.components().count()));
         for f in self.plex.fixes.iter_mut() {
-            f.include = f.problem.is_none()
-                && old.iter().any(|o| o.include && o.from == f.from && o.to == f.to && o.remove_if_empty == f.remove_if_empty);
+            // keep the user's tick; new fixes keep their default (own-folder
+            // renames ticked, everything else unticked)
+            let was = old.iter().find(|o| o.from == f.from && o.to == f.to && o.remove_if_empty == f.remove_if_empty);
+            f.include = f.problem.is_none() && was.map_or(f.include, |o| o.include);
         }
-        self.plex.plan = Some(plex::build_plan_opts(
+        let in_place = plex::in_place_dirs(&owns);
+        self.plex.plan = Some(plex::build_plan_in_place(
             &root,
             &self.plex.rows,
             &self.plex_dest(),
@@ -845,6 +858,7 @@ impl App {
             &self.plex.fixes,
             self.s.plex.episode_titles,
             self.s.plex.pickup_subtitles,
+            &in_place,
         ));
     }
 
@@ -1364,6 +1378,14 @@ impl App {
                         }
                         self.plex.plan_dirty = true;
                     }
+                    let before_own = self.s.plex.rename_own_folders;
+                    ui.checkbox(&mut self.s.plex.rename_own_folders, "Rename own folders in place").on_hover_text(
+                        "When a movie or show already sits in its own folder (e.g. Some.Movie.2010.1080p.BluRay holding just that movie, its subtitles, nfo and artwork), rename THAT folder to Some Movie (2010) instead of creating a new folder inside it. Folders that also hold other files are flagged and left as they are. Off: always create a new Title (Year) folder (the pre-3.1.14 behaviour).",
+                    );
+                    if before_own != self.s.plex.rename_own_folders {
+                        self.save_settings();
+                        self.plex.plan_dirty = true;
+                    }
                 });
                 if !self.s.plex.rename_only {
                     ui.horizontal(|ui| {
@@ -1767,9 +1789,10 @@ impl App {
 }
 
 impl App {
-    /// Folder-name fixes as their own rows, unticked by default (Rename
-    /// only inner folders, plus an optional starting-folder rename in
-    /// either mode). Ticked ones are renamed after the files (deepest first).
+    /// Folder-name fixes as their own rows: a movie's / show's own folder
+    /// renamed in place is ticked by default (3.1.14); Rename-only inner
+    /// folder fixes and the starting-folder rename are unticked. Ticked ones
+    /// are renamed after the files (deepest first).
     fn plex_folder_fixes(&mut self, ui: &mut egui::Ui) {
         if self.plex.fixes.is_empty() {
             return;
@@ -1779,8 +1802,9 @@ impl App {
         ui.add_space(4.0);
         ui.label(
             RichText::new(format!(
-                "Folder fixes ({}) - optional, tick the ones you want",
-                self.plex.fixes.len()
+                "Folder renames ({}) - ticked ones are renamed after the files ({} ticked)",
+                self.plex.fixes.len(),
+                self.plex.fixes.iter().filter(|f| f.include).count()
             ))
             .strong(),
         );

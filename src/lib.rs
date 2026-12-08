@@ -26,7 +26,8 @@
 //!    [`blacklist`] (system folders that cannot be chosen or scanned),
 //!    [`favorites`], [`plex`] (movie / TV recognition and the Plex layout)
 //!    [`tmdb`] (optional online lookup), [`steam`] / [`game_template`] (game screenshots),
-//!    [`quick_rename`] (Quick rename tab) and [`update`] (GitHub update check).
+//!    [`quick_rename`] (Quick rename tab), [`update`] (GitHub update check) and
+//!    [`plex_art`] (3.1.14 Plex artwork export).
 
 pub mod about;
 pub mod blacklist;
@@ -43,6 +44,7 @@ pub mod lookup;
 pub mod ops;
 pub mod plan;
 pub mod plex;
+pub mod plex_art;
 pub mod quick_rename;
 pub mod rename;
 pub mod scan;

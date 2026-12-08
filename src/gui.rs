@@ -26,6 +26,8 @@ mod lookup_ui;
 mod quick;
 #[path = "gui_find_dups.rs"]
 mod find_dups;
+#[path = "gui_plex_art.rs"]
+mod plex_art_ui;
 use v3::Mode;
 
 use std::collections::BTreeMap;
@@ -347,6 +349,7 @@ pub struct App {
     games: games::GameState,
     quick: quick::QuickState,
     find_dups: find_dups::FindDupState,
+    plex_art: plex_art_ui::PlexArtState,
     lookup: lookup_ui::LookupState,
     blacklist_editor: Option<v3::BlacklistDraft>,
     favorites_editor: Option<v3::FavoritesDraft>,
@@ -447,6 +450,7 @@ impl App {
             games: games::GameState::default(),
             quick: quick::QuickState::default(),
             find_dups: find_dups::FindDupState::default(),
+            plex_art: plex_art_ui::PlexArtState::default(),
             lookup: lookup_ui::LookupState::default(),
             blacklist_editor: None,
             favorites_editor: None,
@@ -1672,6 +1676,7 @@ impl eframe::App for App {
         self.games_poll(&ctx);
         self.quick_poll(&ctx);
         self.find_dups_poll(&ctx);
+        self.plex_art_poll();
         self.lookup_poll(&ctx);
         self.poll_update(&ctx);
         if self.mode == Mode::Organize {
@@ -1745,6 +1750,7 @@ impl eframe::App for App {
         self.games_dialogs(&ctx);
         self.quick_dialogs(&ctx);
         self.find_dups_window(&ctx);
+        self.plex_art_window(&ctx);
         self.lookup_windows(&ctx);
         self.blacklist_window(&ctx);
         self.favorites_window(&ctx);
@@ -1969,6 +1975,16 @@ impl App {
                         ui.close();
                         self.open_find_duplicates();
                     }
+                    if ui
+                        .button("Plex artwork export… (advanced)")
+                        .on_hover_text(
+                            "Save the posters and backgrounds from your Plex server as poster.jpg / fanart.jpg next to your movie files. Needs your Plex address and token.",
+                        )
+                        .clicked()
+                    {
+                        ui.close();
+                        self.open_plex_artwork();
+                    }
                     ui.separator();
                     let settings_dir = self.ini_path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf));
                     if ui
@@ -2036,6 +2052,14 @@ impl App {
                     {
                         ui.close();
                         self.open_guide_page("find-duplicates");
+                    }
+                    if ui
+                        .button("Plex artwork export…")
+                        .on_hover_text("Opens the user guide at the Plex artwork export chapter (token, path mappings)")
+                        .clicked()
+                    {
+                        ui.close();
+                        self.open_guide_page("plex-artwork");
                     }
                     if ui
                         .button("Check for updates…")
