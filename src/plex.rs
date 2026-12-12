@@ -4807,3 +4807,309 @@ mod own_folder_tests {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// 3.1.15: which rows a tick can actually change, and ticking after a TMDB match
+// ---------------------------------------------------------------------------
+
+/// For every row: true when ticking it would change something on disk.
+/// The plan is built as if every row were ticked (so an unticked row still
+/// shows its would-be result). A video counts when it would move / be
+/// renamed itself, or when one of its subtitles would (the subtitles only
+/// follow a ticked video). Skipped and unidentified files, rows that are
+/// already correct, and amber subtitles (SDH / forced not told apart) are
+/// false.
+#[allow(clippy::too_many_arguments)]
+pub fn tickable_rows(
+    root: &Path,
+    rows: &[Row],
+    dest: &Destination,
+    mode: PlexMode,
+    fixes: &[FolderFix],
+    episode_titles: bool,
+    pickup_subtitles: bool,
+    in_place: &[PathBuf],
+) -> Vec<bool> {
+    let mut all: Vec<Row> = rows.to_vec();
+    for r in all.iter_mut() {
+        r.include = true;
+    }
+    let plan = build_plan_in_place(root, &all, dest, mode, fixes, episode_titles, pickup_subtitles, in_place);
+    let moves = |i: usize| plan.items.get(i).is_some_and(|it| it.status == Status::Move);
+    let mut out = vec![false; rows.len()];
+    for (i, r) in rows.iter().enumerate() {
+        if let Some(v) = r.subtitle_of {
+            out[i] = moves(i) && r.analysis.confidence == Confidence::High && v < rows.len();
+        } else if r.analysis.kind != Kind::Skip && missing(&r.analysis).is_none() {
+            out[i] = moves(i)
+                || rows.iter().enumerate().any(|(j, s)| {
+                    s.subtitle_of == Some(i) && moves(j) && s.analysis.confidence == Confidence::High
+                });
+        }
+    }
+    out
+}
+
+/// After a manual TMDB match: tick the `changed` rows that can change
+/// something (see [`tickable_rows`]), plus their subtitles. A row the user
+/// unticked in the match window is not in `changed` and stays as it is.
+/// Returns how many rows were newly ticked.
+pub fn tick_after_match(rows: &mut [Row], changed: &[usize], tickable: &[bool]) -> usize {
+    let mut n = 0;
+    let mut videos: Vec<usize> = Vec::new();
+    for &i in changed {
+        if i < rows.len() && tickable.get(i).copied().unwrap_or(false) {
+            if !rows[i].include {
+                rows[i].include = true;
+                n += 1;
+            }
+            videos.push(rows[i].subtitle_of.unwrap_or(i));
+        }
+    }
+    for (j, s) in rows.iter_mut().enumerate() {
+        if let Some(v) = s.subtitle_of
+            && videos.contains(&v)
+            && tickable.get(j).copied().unwrap_or(false)
+            && !s.include
+        {
+            s.include = true;
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Select all: tick every row that can change something. Other rows keep
+/// their state. Returns how many rows were newly ticked.
+pub fn select_all_tickable(rows: &mut [Row], tickable: &[bool]) -> usize {
+    let mut n = 0;
+    for (i, r) in rows.iter_mut().enumerate() {
+        if tickable.get(i).copied().unwrap_or(false) && !r.include {
+            r.include = true;
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Select none: untick every row. Returns how many rows were unticked.
+pub fn select_none(rows: &mut [Row]) -> usize {
+    let mut n = 0;
+    for r in rows.iter_mut() {
+        if r.include {
+            r.include = false;
+            n += 1;
+        }
+    }
+    n
+}
+
+/// 3.1.15: ticking after a manual TMDB match, and Select all / Select none.
+#[cfg(test)]
+mod tick_tests {
+    use super::*;
+    use crate::lookup;
+
+    fn touch(p: &Path) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, b"x").unwrap();
+    }
+
+    fn scan(root: &Path, mode: PlexMode) -> Vec<Row> {
+        let mut files = vec![];
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() { stack.push(p) } else { files.push(p) }
+            }
+        }
+        files.sort();
+        analyze_files_mode(root, &files, mode)
+    }
+
+    fn fixture(name: &str) -> String {
+        std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tmdb").join(name))
+            .unwrap()
+    }
+
+    fn tickable(root: &Path, rows: &[Row], mode: PlexMode) -> Vec<bool> {
+        let dest = Destination::default();
+        let owns = own_folders(root, rows, &dest, mode);
+        let fixes = own_folder_fixes(root, &owns);
+        tickable_rows(root, rows, &dest, mode, &fixes, true, true, &in_place_dirs(&owns))
+    }
+
+    fn idx(rows: &[Row], end: &str) -> usize {
+        rows.iter()
+            .position(|r| r.source.to_string_lossy().replace('\\', "/").ends_with(end))
+            .unwrap_or_else(|| panic!("{end}"))
+    }
+
+    fn movie_setup() -> (tempfile::TempDir, PathBuf) {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("Movies");
+        touch(&root.join("Alien.1979.1080p/Alien.1979.1080p.mkv"));
+        touch(&root.join("Alien.1979.1080p/Alien.1979.1080p.en.srt"));
+        touch(&root.join("Heat (1995)/Heat (1995).mkv")); // already correct
+        touch(&root.join("mystery file.mkv")); // low-confidence guess
+        (d, root)
+    }
+
+    fn alien_match(rows: &[Row]) -> lookup::MatchSet {
+        let g = lookup::groups(rows);
+        let alien = g.iter().find(|g| g.title.to_lowercase().contains("alien")).unwrap();
+        let details = crate::tmdb::parse_movie_details(&fixture("movie_348.json")).unwrap();
+        lookup::MatchSet::for_movie(alien, rows, &details)
+    }
+
+    #[test]
+    fn manual_movie_match_ticks_matched_rows_only_when_they_change() {
+        let (_d, root) = movie_setup();
+        for mode in [PlexMode::RenameOnly, PlexMode::FullSort] {
+            let mut rows = scan(&root, mode);
+            // pretend the detection was unsure, so the rows start unticked
+            for r in rows.iter_mut() {
+                r.include = false;
+            }
+            let set = alien_match(&rows);
+            let changed = lookup::apply(&mut rows, &set, false);
+            assert!(!changed.is_empty());
+            let t = tickable(&root, &rows, mode);
+            tick_after_match(&mut rows, &changed, &t);
+            assert!(rows[idx(&rows, "Alien.1979.1080p/Alien.1979.1080p.mkv")].include, "{mode:?}: matched movie ticked");
+            assert!(rows[idx(&rows, "Alien.1979.1080p/Alien.1979.1080p.en.srt")].include, "{mode:?}: its subtitle follows");
+            assert!(!rows[idx(&rows, "mystery file.mkv")].include, "{mode:?}: unmatched file stays unticked");
+            assert!(!rows[idx(&rows, "Heat (1995)/Heat (1995).mkv")].include, "{mode:?}: other files stay as they were");
+            // the own folder rename of the matched movie is offered ticked
+            let owns = own_folders(&root, &rows, &Destination::default(), mode);
+            let fixes = own_folder_fixes(&root, &owns);
+            let f = fixes
+                .iter()
+                .find(|f| f.from.ends_with("Alien.1979.1080p"))
+                .unwrap_or_else(|| panic!("{mode:?} {fixes:?}"));
+            assert!(f.include && f.problem.is_none(), "{mode:?} {f:?}");
+            assert!(f.to.ends_with("Alien (1979)"), "{f:?}");
+        }
+    }
+
+    #[test]
+    fn manual_show_match_ticks_episodes_and_subtitles() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("TV");
+        touch(&root.join("Expanse stuff/The Expanse - 2x01 - Safe.mkv"));
+        touch(&root.join("Expanse stuff/The Expanse S2 E2.mkv"));
+        touch(&root.join("Expanse stuff/The.Expanse.S02E05.mkv"));
+        touch(&root.join("Expanse stuff/The.Expanse.S02E05.en.srt"));
+        touch(&root.join("random clip.mkv"));
+        let mode = PlexMode::RenameOnly;
+        let mut rows = scan(&root, mode);
+        for r in rows.iter_mut() {
+            r.include = false;
+        }
+        let g = lookup::groups(&rows);
+        let show = g.iter().find(|g| g.kind == lookup::GroupKind::Show).unwrap_or_else(|| panic!("{g:?}"));
+        assert_eq!(show.episodes.len(), 3, "{show:?}");
+        let details = crate::tmdb::parse_tv_details(&fixture("tv_63639.json")).unwrap();
+        let s2 = crate::tmdb::parse_season(&fixture("tv_63639_season_2.json")).unwrap();
+        let set = lookup::MatchSet::for_show(show, &rows, &details, &s2);
+        let changed = lookup::apply(&mut rows, &set, false);
+        let t = tickable(&root, &rows, mode);
+        tick_after_match(&mut rows, &changed, &t);
+        for e in [
+            "The Expanse - 2x01 - Safe.mkv",
+            "The Expanse S2 E2.mkv",
+            "The.Expanse.S02E05.mkv",
+            "The.Expanse.S02E05.en.srt",
+        ] {
+            assert!(rows[idx(&rows, e)].include, "{e} ticked; changed {changed:?}");
+        }
+        assert!(!rows[idx(&rows, "random clip.mkv")].include);
+    }
+
+    #[test]
+    fn file_unticked_in_match_window_stays_unticked() {
+        let (_d, root) = movie_setup();
+        let mode = PlexMode::RenameOnly;
+        let mut rows = scan(&root, mode);
+        for r in rows.iter_mut() {
+            r.include = false;
+        }
+        let mut set = alien_match(&rows);
+        let m = idx(&rows, "Alien.1979.1080p/Alien.1979.1080p.mkv");
+        let pi = set.pairs.iter().position(|p| p.row == m).unwrap();
+        set.toggle(pi);
+        let changed = lookup::apply(&mut rows, &set, false);
+        let t = tickable(&root, &rows, mode);
+        tick_after_match(&mut rows, &changed, &t);
+        assert!(!rows[m].include);
+    }
+
+    #[test]
+    fn matched_movie_that_is_already_correct_is_not_ticked() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("Movies");
+        touch(&root.join("Alien (1979)/Alien (1979).mkv"));
+        let mode = PlexMode::RenameOnly;
+        let mut rows = scan(&root, mode);
+        for r in rows.iter_mut() {
+            r.include = false;
+        }
+        let set = alien_match(&rows);
+        let changed = lookup::apply(&mut rows, &set, false);
+        let t = tickable(&root, &rows, mode);
+        tick_after_match(&mut rows, &changed, &t);
+        assert!(!rows[0].include, "already named correctly: nothing to apply");
+    }
+
+    #[test]
+    fn own_folder_rename_after_match_respects_root_and_other_files() {
+        let details = crate::tmdb::parse_movie_details(&fixture("movie_348.json")).unwrap();
+        let mode = PlexMode::FullSort;
+        // the scanned folder itself is the movie folder: offered unticked
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("Alien.1979.1080p");
+        touch(&root.join("Alien.1979.1080p.mkv"));
+        let mut rows = scan(&root, mode);
+        let g = lookup::groups(&rows);
+        let set = lookup::MatchSet::for_movie(&g[0], &rows, &details);
+        lookup::apply(&mut rows, &set, false);
+        let fixes = own_folder_fixes(&root, &own_folders(&root, &rows, &Destination::default(), mode));
+        assert_eq!(fixes.len(), 1, "{fixes:?}");
+        assert!(!fixes[0].include, "scanned root stays unticked");
+
+        // a folder with an unrelated file is flagged and unticked
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("Movies");
+        touch(&root.join("Alien.1979.1080p/Alien.1979.1080p.mkv"));
+        touch(&root.join("Alien.1979.1080p/setup.exe"));
+        let mut rows = scan(&root, mode);
+        let set = alien_match(&rows);
+        lookup::apply(&mut rows, &set, false);
+        let fixes = own_folder_fixes(&root, &own_folders(&root, &rows, &Destination::default(), mode));
+        let f = fixes.iter().find(|f| f.from.ends_with("Alien.1979.1080p")).unwrap();
+        assert!(!f.include && f.problem.is_some(), "{f:?}");
+    }
+
+    #[test]
+    fn select_all_ticks_only_rows_that_change_and_select_none_clears() {
+        let (_d, root) = movie_setup();
+        for mode in [PlexMode::RenameOnly, PlexMode::FullSort] {
+            let mut rows = scan(&root, mode);
+            select_none(&mut rows);
+            assert!(rows.iter().all(|r| !r.include));
+            let t = tickable(&root, &rows, mode);
+            select_all_tickable(&mut rows, &t);
+            assert!(rows[idx(&rows, "Alien.1979.1080p/Alien.1979.1080p.mkv")].include, "{mode:?}");
+            assert!(rows[idx(&rows, "Alien.1979.1080p/Alien.1979.1080p.en.srt")].include, "{mode:?}");
+            if mode == PlexMode::RenameOnly {
+                assert!(!rows[idx(&rows, "Heat (1995)/Heat (1995).mkv")].include, "already correct in Rename only");
+            }
+            for (i, r) in rows.iter().enumerate() {
+                assert!(!r.include || t[i], "{mode:?} row {i} ticked but cannot change");
+            }
+            select_none(&mut rows);
+            assert!(rows.iter().all(|r| !r.include));
+        }
+    }
+}

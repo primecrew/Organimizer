@@ -133,6 +133,8 @@ The colored mark is how sure Organimizer is:
 
 Unticked rows are left alone until you tick them or type the title. **Only files that need a look** hides the sure (green) ones so you can work through the rest.
 
+**Select all / Select none** (3.1.15), on the filter line above the file list, and the tick box in the table header do the same thing. **Select all** (or ticking the header box) ticks every file that would be renamed or moved; files that are already correct, skipped or not identified stay unticked. **Select none** (or unticking the header box when everything is ticked) unticks every file. When only some files are ticked, the header box shows a dash. These controls change only the file list; the rows under **Folder renames** keep their own ticks.
+
 ![A scan where some rows are amber or red and start unticked. The Why column explains the doubt, and Only files that need a look can hide the green rows.](images/movies-tv-doubtful-row.png)
 
 Click a file name to open the panel on the right. There you can change the type (Movie, TV episode, Extra, Skip), title, year, edition, season, episode, episode title, extra type, and whether an extra belongs to a movie or a show. **Use for all files of this title** copies title and year to a whole season. **Reset** goes back to the detected values. Untick a row to leave that file alone.

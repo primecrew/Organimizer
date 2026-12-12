@@ -803,6 +803,48 @@ impl App {
         }));
     }
 
+    /// 3.1.15: rows that a tick can actually change (see
+    /// [`plex::tickable_rows`]), with the same inputs as the current plan.
+    pub(crate) fn plex_tickable(&mut self) -> Vec<bool> {
+        if self.plex.plan_dirty {
+            self.plex_rebuild_plan();
+        }
+        let Some(root) = self.plex.root.clone() else { return vec![false; self.plex.rows.len()] };
+        let mode = self.plex.scanned_mode;
+        let owns = if self.s.plex.rename_own_folders {
+            plex::own_folders(&root, &self.plex.rows, &self.plex_dest(), mode)
+        } else {
+            Vec::new()
+        };
+        let in_place = plex::in_place_dirs(&owns);
+        plex::tickable_rows(
+            &root,
+            &self.plex.rows,
+            &self.plex_dest(),
+            mode,
+            &self.plex.fixes,
+            self.s.plex.episode_titles,
+            self.s.plex.pickup_subtitles,
+            &in_place,
+        )
+    }
+
+    /// Select all / Select none for the Movies & TV file list (folder
+    /// renames have their own ticks and are not changed).
+    fn plex_select_rows(&mut self, all: bool) {
+        if all {
+            let t = self.plex_tickable();
+            let n = plex::select_all_tickable(&mut self.plex.rows, &t);
+            self.plex.status = format!(
+                "Select all: {n} more file(s) ticked. Files that are already correct, skipped or not identified stay unticked."
+            );
+        } else {
+            let n = plex::select_none(&mut self.plex.rows);
+            self.plex.status = format!("Select none: {n} file(s) unticked.");
+        }
+        self.plex.plan_dirty = true;
+    }
+
     fn plex_rebuild_plan(&mut self) {
         self.plex.plan_dirty = false;
         let Some(root) = self.plex.root.clone() else {
@@ -1596,6 +1638,7 @@ impl App {
             return;
         }
         self.plex_folder_fixes(ui);
+        let mut select: Option<bool> = None;
         let rows = &self.plex.rows;
         let count = |k: Kind| rows.iter().filter(|r| r.subtitle_of.is_none() && r.analysis.kind == k).count();
         let subs = rows.iter().filter(|r| r.subtitle_of.is_some()).count();
@@ -1630,7 +1673,23 @@ impl App {
             ui.add(egui::TextEdit::singleline(&mut self.plex.filter).hint_text("Filter by name…").desired_width(220.0));
             ui.checkbox(&mut self.plex.only_attention, "Only files that need a look");
             ui.label(RichText::new("Click a row to correct it.").weak().small());
+            ui.separator();
+            ui.label(RichText::new("Tick:").weak());
+            if ui
+                .small_button("Select all")
+                .on_hover_text(
+                    "Tick every file that would be renamed or moved. Files that are already correct, skipped or not identified stay unticked. Folder renames keep their own ticks.",
+                )
+                .clicked()
+            {
+                select = Some(true);
+            }
+            if ui.small_button("Select none").on_hover_text("Untick every file. Folder renames keep their own ticks.").clicked() {
+                select = Some(false);
+            }
         });
+        let tickable = self.plex_tickable();
+        let rows = &self.plex.rows;
         let Some(plan) = self.plex.plan.as_ref() else { return };
         let root = self.plex.root.clone().unwrap_or_default();
         let needle = self.plex.filter.to_lowercase();
@@ -1671,7 +1730,18 @@ impl App {
             .header(row_h + 4.0, |mut h| {
                 let new_col = if self.plex.scanned_mode == PlexMode::RenameOnly { "New name" } else { "New location" };
                 h.col(|ui| {
-                    ui.label(RichText::new("").strong());
+                    // 3.1.15: master tick box - all tickable rows ticked,
+                    // some (mixed), or none. Click: tick all tickable / untick all.
+                    let elig = tickable.iter().filter(|t| **t).count();
+                    let on = rows.iter().zip(&tickable).filter(|(r, t)| **t && r.include).count();
+                    let mut all = elig > 0 && on == elig;
+                    let resp = ui
+                        .add_enabled(elig > 0 || rows.iter().any(|r| r.include), egui::Checkbox::new(&mut all, "").indeterminate(on > 0 && on < elig))
+                        .on_hover_text("Tick all files that would be renamed or moved, or untick all")
+                        .on_disabled_hover_text("No file would change");
+                    if resp.changed() {
+                        select = Some(all);
+                    }
                 });
                 for (i, title) in ["Match", "Type", "Current file", new_col, "Why"].into_iter().enumerate() {
                     lefts[i] = h
@@ -1784,6 +1854,10 @@ impl App {
         }
         if let Some(i) = click {
             self.plex.selected = if selected == Some(i) { None } else { Some(i) };
+        }
+        // after the table, so the header tick box is included
+        if let Some(all) = select {
+            self.plex_select_rows(all);
         }
     }
 }

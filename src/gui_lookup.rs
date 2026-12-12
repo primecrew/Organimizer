@@ -780,8 +780,14 @@ impl App {
             if let Some(Ok(set)) = &m.set {
                 let changed = lookup::apply(&mut self.plex.rows, set, self.s.plex.tmdb_id_tag);
                 self.plex.plan_dirty = true;
+                // 3.1.15: the user picked this TMDB match, so start with the
+                // matched files ticked (only those that would change; a file
+                // unticked in the match window is not among `changed`).
+                let tickable = self.plex_tickable();
+                let ticked = plex::tick_after_match(&mut self.plex.rows, &changed, &tickable);
+                self.plex.plan_dirty = true;
                 self.lookup.status = format!(
-                    "{} files named from TMDB ({}). Check the preview, then Apply.",
+                    "{} files named from TMDB ({}); {ticked} ticked. Check the preview, then Apply.",
                     changed.len(),
                     plex::name_with_year(&set.title, set.year)
                 );

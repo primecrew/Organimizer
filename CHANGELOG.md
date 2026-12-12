@@ -4,6 +4,31 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.1.15 – Movies & TV: files ticked after a manual TMDB match; Select all / Select none (branch `v3-organimizer`, pre-release)
+- **Movies & TV: a manual TMDB match now ticks the files it names.**
+  When you picked the right title with **Look up** (a movie, a TV season,
+  from a line in "What you have" or from **Look up the selected file**) and
+  clicked **OK - use these names**, the names went into the preview but the
+  files stayed unticked if detection had left them unticked, so nothing was
+  applied until you ticked them one by one. Now the confirmed files that
+  would be renamed or moved are ticked:
+  - a file you unticked in the match window is not changed and stays unticked;
+  - files that are already correct, skipped or not identified stay unticked;
+  - the high-confidence subtitles of a ticked file are ticked with it; amber
+    SDH / forced subtitles stay unticked;
+  - a folder rename the match brings in follows the normal rules: an own
+    folder renamed in place is ticked, the scanned folder itself stays
+    unticked, and folders with other files stay as they are.
+  The status line says how many files were named and how many were ticked.
+  Nothing is renamed until Apply, as before.
+- **Movies & TV: Select all / Select none.** The filter line above the file
+  list has **Tick: Select all | Select none**, and the tick box in the table
+  header is a master tick box: ticked when every file that can change is
+  ticked, a dash when only some are. Select all (or the header box) ticks
+  every file that would be renamed or moved and leaves already-correct,
+  skipped and unidentified files unticked; Select none unticks every file.
+  Folder renames have their own ticks and are not changed by these controls.
+
 ## 3.1.14 – Movies & TV: rename own folders in place; Plex artwork export (branch `v3-organimizer`, pre-release)
 - **Movies & TV: a movie's or show's own folder is renamed in place.**
   When a folder already holds just one movie (for example

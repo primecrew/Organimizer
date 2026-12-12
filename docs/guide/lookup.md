@@ -41,7 +41,7 @@ Needs your own key and the TMDB option switched on; otherwise the **Look up** bu
    - a TV season: every file is matched to the TMDB episode with the same season and episode number (with its title and runtime);
    - a movie: the main file is matched to the movie; extras keep their own name unless TMDB lists a video with a very similar name (those are only name suggestions).
    Change a match with the drop-down or the **Up** / **Down** buttons (two files never get the same episode: they swap), or untick a file to leave it as it is.
-5. Click **OK — use these names**. The names go into the preview, marked **TMDB** in the Match column, with “Confirmed on TMDB” in the Why column.
+5. Click **OK — use these names**. The names go into the preview, marked **TMDB** in the Match column, with “Confirmed on TMDB” in the Why column. From 3.1.15, the files you confirmed are **ticked**, so they are applied without ticking them one by one (a file you unticked in the match window is left unticked, and so is a file whose name is already correct). Their high-confidence subtitles are ticked with them; amber SDH / forced subtitles stay unticked. A folder rename that the match brings in follows the normal rules: ticked, except the folder you scanned, which stays unticked.
 
 If **Episode titles** is on, Organimizer also fills episode titles for the other episodes of that show (every season in the scan, and the same show folder) from the TMDB season list. Each season is fetched once and remembered until you close the app.
 
