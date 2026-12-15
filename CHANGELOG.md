@@ -4,6 +4,32 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.1.17 – Movies & TV: Select all / Select none fixes, TV episode assignment for DVD rips, Auto / TV shows / Movies (branch `v3-organimizer`, pre-release)
+- **Select none** and the tick box in the table header now untick every
+  file, including a file you ticked by hand that would not change (for
+  example one that is "(already there)"). The header tick box follows the
+  rows: it shows a dash when some files are ticked, also when the only
+  ticked files would not change. Clicking a ticked or dashed header box
+  unticks every file. When **Select all** finds nothing to tick, a short
+  note next to the buttons says so.
+- **Files with no usable names** (DVD rips such as `VIDEO TS-1.mp4`,
+  `VIDEO TS-2.mp4`, …): assign them to TV episodes by searching TMDB by
+  show name and year, choosing the show, the season and "Start at
+  episode". Files are taken in name order (`VIDEO TS-2` before
+  `VIDEO TS-11`) and get the episode numbers and titles of that season. A
+  warning appears when the number of files does not match the episodes;
+  untick, move Up / Down or pick another episode. For movies, search by
+  title and year. Nothing changes until **OK - use these names**, and
+  nothing on disk until Apply.
+- **What is in the folder?**: **Auto** (default), **TV shows**, **Movies**.
+  Auto detects movies and episodes from the names, as before. TV shows
+  treats every file as a TV episode and looks up TV shows; Movies treats
+  every file as a movie and looks up movies. Counts and lookup controls
+  follow the choice; what does not apply is hidden. The choice lasts until
+  Organimizer is closed.
+- **Help / guide:** updated, with screenshots. The note on moves to another
+  drive says the copy is checked by size.
+
 ## 3.1.16 – Movies & TV: specials without SxxEyy, SxxE00, show years; help note on moves to another drive (branch `v3-organimizer`, pre-release)
 - **Show name + episode title, no SxxEyy** (for example
   `Doctor.Who.The.Time.Of.The.Doctor.2013.1080p.BluRay...`): when other files

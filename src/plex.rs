@@ -5429,3 +5429,209 @@ mod doctor_who_specials_tests {
         // a normal episode 00? S00E00 stays as it is
     }
 }
+
+
+
+/// 3.1.17: what the header tick box shows for the file rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeaderTick {
+    None,
+    Some,
+    All,
+}
+
+/// Header tick box state. "All" when every row that would change is
+/// ticked (and nothing else matters), "None" when no file row is ticked,
+/// otherwise "Some" (dash). A ticked row that would not change (already
+/// correct, not identified) still counts, so the box is never empty while
+/// a row is ticked.
+pub fn header_tick_state(rows: &[Row], tickable: &[bool]) -> HeaderTick {
+    let any_on = rows.iter().any(|r| r.include);
+    if !any_on {
+        return HeaderTick::None;
+    }
+    let elig = tickable.iter().filter(|t| **t).count();
+    let on = rows.iter().zip(tickable).filter(|(r, t)| **t && r.include).count();
+    if elig > 0 && on == elig {
+        HeaderTick::All
+    } else {
+        HeaderTick::Some
+    }
+}
+
+/// What a click on the header tick box does: clear everything when it
+/// shows "all" or when nothing can be ticked by Select all; otherwise
+/// tick the rows that would change.
+pub fn header_click_selects_all(rows: &[Row], tickable: &[bool]) -> bool {
+    match header_tick_state(rows, tickable) {
+        HeaderTick::All => false,
+        HeaderTick::None => tickable.iter().any(|t| *t),
+        HeaderTick::Some => tickable.iter().zip(rows).any(|(t, r)| *t && !r.include),
+    }
+}
+
+#[cfg(test)]
+mod select_317_tests {
+    use super::*;
+
+    fn rows_for(root: &Path) -> Vec<Row> {
+        let mut files: Vec<PathBuf> = std::fs::read_dir(root).unwrap().map(|e| e.unwrap().path()).collect();
+        files.sort();
+        analyze_files_mode(root, &files, PlexMode::RenameOnly)
+    }
+
+    fn tickable(root: &Path, rows: &[Row]) -> Vec<bool> {
+        tickable_rows(root, rows, &Destination::default(), PlexMode::RenameOnly, &[], true, true, &[])
+    }
+
+    fn video_ts_dir() -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        for n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] {
+            std::fs::write(d.path().join(format!("VIDEO TS-{n}.mp4")), b"").unwrap();
+        }
+        d
+    }
+
+    #[test]
+    fn video_ts_rows_start_unticked_and_nothing_is_tickable() {
+        let d = video_ts_dir();
+        let rows = rows_for(d.path());
+        assert_eq!(rows.len(), 15);
+        assert!(rows.iter().all(|r| !r.include), "low confidence, no change: unticked");
+        assert!(tickable(d.path(), &rows).iter().all(|t| !t));
+        assert_eq!(header_tick_state(&rows, &tickable(d.path(), &rows)), HeaderTick::None);
+    }
+
+    #[test]
+    fn select_none_clears_a_ticked_already_there_row() {
+        let d = video_ts_dir();
+        let mut rows = rows_for(d.path());
+        let i = rows.iter().position(|r| r.source.ends_with("VIDEO TS-1.mp4")).unwrap();
+        rows[i].include = true; // ticked by hand
+        let t = tickable(d.path(), &rows);
+        assert_eq!(header_tick_state(&rows, &t), HeaderTick::Some, "header shows a dash, not empty");
+        assert!(!header_click_selects_all(&rows, &t), "clicking the header clears it");
+        assert_eq!(select_none(&mut rows), 1);
+        assert!(rows.iter().all(|r| !r.include));
+        assert_eq!(header_tick_state(&rows, &t), HeaderTick::None);
+        // Select all finds nothing to tick
+        assert_eq!(select_all_tickable(&mut rows, &t), 0);
+        assert!(rows.iter().all(|r| !r.include));
+    }
+
+    #[test]
+    fn header_state_follows_tickable_rows() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        std::fs::write(root.join("Alien.1979.1080p.mkv"), b"x").unwrap();
+        std::fs::write(root.join("Heat.1995.720p.mkv"), b"x").unwrap();
+        std::fs::write(root.join("VIDEO TS-1.mp4"), b"x").unwrap();
+        let mut rows = rows_for(root);
+        let t = tickable(root, &rows);
+        let vi = rows.iter().position(|r| r.source.ends_with("VIDEO TS-1.mp4")).unwrap();
+        select_none(&mut rows);
+        assert_eq!(header_tick_state(&rows, &t), HeaderTick::None);
+        assert!(header_click_selects_all(&rows, &t));
+        select_all_tickable(&mut rows, &t);
+        assert_eq!(header_tick_state(&rows, &t), HeaderTick::All);
+        assert!(!rows[vi].include, "Select all leaves the unidentified file unticked");
+        assert!(!header_click_selects_all(&rows, &t));
+        let ai = rows.iter().position(|r| r.source.ends_with("Alien.1979.1080p.mkv")).unwrap();
+        rows[ai].include = false;
+        assert_eq!(header_tick_state(&rows, &t), HeaderTick::Some);
+        assert!(header_click_selects_all(&rows, &t));
+        // only the no-change row ticked -> dash, and a click clears it
+        select_none(&mut rows);
+        rows[vi].include = true;
+        assert_eq!(header_tick_state(&rows, &t), HeaderTick::Some);
+        assert!(header_click_selects_all(&rows, &t), "there are rows Select all can tick");
+    }
+}
+
+/// 3.1.17: the Movies & TV content mode chosen for this session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ContentMode {
+    /// Mixed detection from the names (as before).
+    #[default]
+    Auto,
+    /// Every file is a TV episode.
+    Tv,
+    /// Every file is a movie.
+    Movies,
+}
+
+/// Apply a content mode to freshly analyzed rows. TV: movies become
+/// episodes of the show named by their title (season / episode unknown
+/// until assigned or corrected), extras of a movie become show extras.
+/// Movies: episodes become movies. Skipped files stay skipped. Rows start
+/// unticked below High confidence, as usual. Returns the detected rows as
+/// analyzed before, so switching back to Auto can restore them.
+pub fn apply_content_mode(rows: &mut [Row], mode: ContentMode) {
+    if mode == ContentMode::Auto {
+        return;
+    }
+    for r in rows.iter_mut() {
+        let a = &mut r.analysis;
+        if a.kind == Kind::Skip {
+            continue;
+        }
+        match mode {
+            ContentMode::Tv if a.kind == Kind::Movie => {
+                a.kind = Kind::Episode;
+                a.season = None;
+                a.episode = None;
+                a.episode_title = None;
+                a.because("TV shows mode: treated as a TV episode");
+                a.confidence = Confidence::Medium;
+            }
+            ContentMode::Tv if a.kind == Kind::Extra => {
+                a.extra_of_show = true;
+            }
+            ContentMode::Movies if a.kind == Kind::Episode => {
+                a.kind = Kind::Movie;
+                a.because("Movies mode: treated as a movie");
+            }
+            ContentMode::Movies if a.kind == Kind::Extra => {
+                a.extra_of_show = false;
+            }
+            _ => {}
+        }
+    }
+    for j in 0..rows.len() {
+        if let Some(v) = rows[j].subtitle_of {
+            rows[j].analysis = rows[v].analysis.clone();
+        }
+    }
+    for r in rows.iter_mut() {
+        r.detected = r.analysis.clone();
+    }
+    apply_include_defaults(rows);
+}
+
+#[cfg(test)]
+mod content_mode_317_tests {
+    use super::*;
+
+    #[test]
+    fn tv_and_movies_modes_force_the_kind() {
+        let d = tempfile::tempdir().unwrap();
+        for n in ["VIDEO TS-1.mp4", "Some.Show.S01E02.mp4", "A Movie (2001).mp4"] {
+            std::fs::write(d.path().join(n), b"").unwrap();
+        }
+        let mut files: Vec<PathBuf> = std::fs::read_dir(d.path()).unwrap().map(|e| e.unwrap().path()).collect();
+        files.sort();
+        let auto = analyze_files_mode(d.path(), &files, PlexMode::RenameOnly);
+        let mut same = auto.clone();
+        apply_content_mode(&mut same, ContentMode::Auto);
+        assert!(same.iter().zip(&auto).all(|(a, b)| a.analysis == b.analysis && a.include == b.include));
+
+        let mut tv = auto.clone();
+        apply_content_mode(&mut tv, ContentMode::Tv);
+        assert!(tv.iter().all(|r| r.analysis.kind == Kind::Episode), "TV mode: every file is an episode");
+        assert!(tv.iter().all(|r| !r.include), "nothing ticked before an assignment");
+
+        let mut mv = auto.clone();
+        apply_content_mode(&mut mv, ContentMode::Movies);
+        assert!(mv.iter().all(|r| r.analysis.kind == Kind::Movie), "Movies mode: every file is a movie");
+    }
+}

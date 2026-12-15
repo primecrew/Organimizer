@@ -47,6 +47,8 @@ If **Episode titles** is on, Organimizer also fills episode titles for the other
 
 Nothing is moved yet. Check the list and click **Apply** as usual.
 
+From 3.1.17, Movies & TV has **What is in the folder?** with **Auto**, **TV shows** and **Movies**. In **Auto**, Look up works as above. In **TV shows** or **Movies** mode, the **What you have** list is replaced by **Look up TV show for these files** (show name, year, then season and first episode, with the files matched to episodes in name order) or **Look up movie for these files** (title and year), and searches only look for TV shows or only for movies. See [Files with no usable names](movies-and-tv.md#files-with-no-usable-names-dvd-rips-3117).
+
 ## If it can’t find your show
 
 Organimizer asks you to type the movie or TV show name when the filename confidence is not High, or when TMDB returns no matches. You can also click **Search for something else…** at any time in the results window.

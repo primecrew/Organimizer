@@ -61,6 +61,60 @@ If a scan has nothing to move or rename, Apply is disabled and the button says *
 
 Both modes use the same preview, Apply, Undo last run, and never-overwrite rules.
 
+## What is in the folder: Auto, TV shows, Movies (3.1.17)
+
+Under **Source**, the row **What is in the folder?** chooses how the files are treated:
+
+- **Auto** (the default) detects movies and TV episodes from the file and folder names, as before. A folder can hold both.
+- **TV shows** treats **every** file as a TV episode. Movie detection is off. The TMDB lookup is a TV show search by show name and year, with a season and a first episode (see [Files with no usable names](#files-with-no-usable-names-dvd-rips-3117)).
+- **Movies** treats **every** file as a movie. TV detection is off, and the **Episode titles** checkbox is hidden. The TMDB lookup is a movie search by title and year.
+
+Use **TV shows** or **Movies** when the names say nothing, for example a DVD rip with files like `VIDEO TS-1.mp4`, `VIDEO TS-2.mp4`, … `VIDEO TS-11.mp4`, which Auto can only guess at.
+
+![Movies & TV in Auto after scanning a folder of DVD-rip files named VIDEO TS-1.mp4 to VIDEO TS-15.mp4. The What is in the folder? row shows Auto selected. Every file is a red Low movie, not moved - Not included.](images/movies-tv-auto.png)
+
+![The same scan in TV shows mode. Every row is a TV episode with medium confidence. The lookup line shows Look up TV show for these files, and the counts read TV shows mode · Episodes 15.](images/movies-tv-tv-mode.png)
+
+![The same scan in Movies mode. Every row is a Movie. The lookup line shows Look up movie for these files, the counts read Movies mode · Movies 15, and the Episode titles checkbox is hidden.](images/movies-tv-movies-mode.png)
+
+What changes with the mode:
+
+- **Counts:** Auto shows `Movies N · Episodes N`. TV shows mode shows `TV shows mode · Episodes N`, and Movies mode shows `Movies mode · Movies N`. Extras, subtitles and skipped files are counted in every mode.
+- **Lookup:** in Auto, the **What you have** list with one **Look up** per movie or season stays. In TV shows or Movies mode it is replaced by one button, **Look up TV show for these files** or **Look up movie for these files**. If some files are ticked, only those are used; otherwise all files in the scan are used.
+- **Searching:** in TV shows or Movies mode, the search windows search only TV shows or only movies, so there is no Movie / TV show choice.
+
+Extras found by name stay extras. Skipped files (sample clips) stay skipped. Subtitles follow their video.
+
+Changing the mode starts again from the scan result: manual corrections and TMDB matches made in the previous mode are dropped, like a rescan. Nothing on disk changes. The choice lasts until you close Organimizer; the next start begins with **Auto**.
+
+## Files with no usable names (DVD rips) (3.1.17)
+
+DVD rips often come as `VIDEO TS-1.mp4`, `VIDEO TS-2.mp4`, …, with no show or episode in the name. Choose **TV shows** or **Movies** as above, then:
+
+**TV shows**
+
+1. Click **Look up TV show for these files**.
+2. Type the **show name** and, if you know it, the **year**, then click **Search TMDB**. Click **Choose** on the right show.
+3. Pick the **Season** and **Start at episode** (1 by default).
+4. The window lists your files in **name order**, so `VIDEO TS-2` comes before `VIDEO TS-11`, each next to the episode it becomes, for example `s01e02 - The End of the World`. Where the file’s length can be read (MP4, MKV), it is shown next to the file name.
+5. If the number of files does not match the number of episodes left in the season, a warning says so. DVD rips often include a play-all title or extras. Untick those files, move a file **Up** or **Down**, or pick another episode in its drop-down.
+6. Click **OK - use these names**. The names go into the preview, marked **TMDB**, and the files that get a new name are ticked. Check the preview, then **Apply**.
+
+![The Assign files to TV episodes window. Doctor Who (2005), Season 1, start at episode 1 is chosen. The warning says 15 files but only 13 episodes from episode 1. The files are listed in name order, VIDEO TS-1 to VIDEO TS-9 before VIDEO TS-10, each with its episode; VIDEO TS-14 and VIDEO TS-15 show (no episode).](images/movies-tv-assign-episodes.png)
+
+**Movies**
+
+1. Click **Look up movie for these files**.
+2. Type the **movie title** and, if you know it, the **year**, then click **Search TMDB**. Click **Choose** on the right movie.
+3. The window shows each file with the movie name it gets. Untick a file to leave it alone.
+4. Click **OK - use these names**, check the preview, then **Apply**.
+
+If several files get the same movie name, the second and later ones get ` (1)`, ` (2)`, … so nothing is overwritten. Untick the ones you do not want, for example extras from the same disc.
+
+![Movies mode after OK in the movie assignment. All 15 files are named Alien (1979).mp4, Alien (1979) (1).mp4 and so on, marked TMDB and ticked. Apply is ready.](images/movies-tv-movies-mode-preview.png)
+
+Nothing is moved or renamed until you click **Apply**, and **Undo last run** works as usual. The lookup needs your TMDB key; see [Looking up titles on TMDB](lookup.md).
+
 ## Own folders renamed in place (3.1.14)
 
 Downloads often arrive as one folder per movie, named like the release:
@@ -144,9 +198,13 @@ The colored mark is how sure Organimizer is:
 
 Unticked rows are left alone until you tick them or type the title. **Only files that need a look** hides the sure (green) ones so you can work through the rest.
 
-**Select all / Select none** (3.1.15), on the filter line above the file list, and the tick box in the table header do the same thing. **Select all** (or ticking the header box) ticks every file that would be renamed or moved; files that are already correct, skipped or not identified stay unticked. **Select none** (or unticking the header box when everything is ticked) unticks every file. When only some files are ticked, the header box shows a dash. These controls change only the file list; the rows under **Folder renames** keep their own ticks.
+**Select all / Select none** (3.1.15), on the filter line above the file list, and the tick box in the table header do the same thing. **Select all** (or ticking the header box) ticks every file that would be renamed or moved; files that are already correct, skipped or not identified stay unticked. **Select none** unticks every file, including a file you ticked by hand that would not change (for example one that is already named correctly).
+
+From 3.1.17 the header tick box follows the rows: it is ticked when every file that would change is ticked, empty when no file is ticked, and shows a dash otherwise, also when the only ticked files would not change. Clicking a ticked or dashed header box unticks every file; clicking an empty one ticks every file that would change. If **Select all** finds nothing to tick, a short note appears next to the buttons: *Nothing to tick: no file here has a new name yet. Look up or correct a file first.* These controls change only the file list; the rows under **Folder renames** keep their own ticks.
 
 ![A scan where some rows are amber or red and start unticked. The Why column explains the doubt, and Only files that need a look can hide the green rows.](images/movies-tv-doubtful-row.png)
+
+![Select all clicked on a scan of DVD-rip files where no file has a new name yet. No row is ticked, and the note next to the buttons says: Nothing to tick: no file here has a new name yet. Look up or correct a file first.](images/movies-tv-select-all-note.png)
 
 Click a file name to open the panel on the right. There you can change the type (Movie, TV episode, Extra, Skip), title, year, edition, season, episode, episode title, extra type, and whether an extra belongs to a movie or a show. **Use for all files of this title** copies title and year to a whole season. **Reset** goes back to the detected values. Untick a row to leave that file alone.
 
@@ -217,6 +275,6 @@ If two files of the same language still cannot be told apart, the second uses th
 
 **Undo last run** moves everything back, including folder-name fixes, and restores those file dates when the option is on. It asks you to confirm first, the same way Apply does.
 
-**Moving to another drive or network share.** On the same drive, a move is instant: it only updates the drive's index. When the destination is on another drive or a network share (`\\NAS\...`), the data itself has to be written over. Organimizer then does what Explorer does: it copies each file, checks that the copy matches the original, and only then removes the original. For big video files this takes longer than a move on the same drive. If the check fails, the copy is removed, the original stays where it is, and the error is reported. **Undo last run** still works and brings such files back the same safe way.
+**Moving to another drive or network share.** On the same drive, a move is instant: it only updates the drive's index. When the destination is on another drive or a network share (`\\NAS\...`), the data itself has to be written over. Organimizer then does what Explorer does: it copies each file, checks that the copy has the same size as the original, and only then removes the original. For big video files this takes longer than a move on the same drive. If the sizes differ, the copy is removed, the original stays where it is, and the error is reported. **Undo last run** still works and brings such files back the same safe way.
 
 Next: [Looking up titles on TMDB](lookup.md)

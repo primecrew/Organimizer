@@ -1174,3 +1174,251 @@ mod doctor_who_tmdb_tests {
         assert!(w.analysis.notes.iter().any(|n| n.contains("Series 2 Outtakes")), "{:?}", w.analysis.notes);
     }
 }
+
+// ---------------------------------------------------------------------------
+// 3.1.17: blind files (DVD rips such as "VIDEO TS-1.mp4"): assign files to
+// the episodes of one TMDB season in natural file-name order.
+// ---------------------------------------------------------------------------
+
+/// Compare names the way a person reads them: digit runs as numbers, so
+/// "VIDEO TS-2" < "VIDEO TS-11". Case is ignored.
+pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let (a, b) = (a.to_lowercase(), b.to_lowercase());
+    let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        match (x.peek().copied(), y.peek().copied()) {
+            (None, None) => return std::cmp::Ordering::Equal,
+            (None, Some(_)) => return std::cmp::Ordering::Less,
+            (Some(_), None) => return std::cmp::Ordering::Greater,
+            (Some(ca), Some(cb)) if ca.is_ascii_digit() && cb.is_ascii_digit() => {
+                let mut na = String::new();
+                while let Some(c) = x.peek().copied().filter(|c| c.is_ascii_digit()) {
+                    na.push(c);
+                    x.next();
+                }
+                let mut nb = String::new();
+                while let Some(c) = y.peek().copied().filter(|c| c.is_ascii_digit()) {
+                    nb.push(c);
+                    y.next();
+                }
+                let (ta, tb) = (na.trim_start_matches('0'), nb.trim_start_matches('0'));
+                let ord = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb)).then_with(|| na.len().cmp(&nb.len()));
+                if ord != std::cmp::Ordering::Equal {
+                    return ord;
+                }
+            }
+            (Some(ca), Some(cb)) => {
+                x.next();
+                y.next();
+                if ca != cb {
+                    return ca.cmp(&cb);
+                }
+            }
+        }
+    }
+}
+
+/// Rows `files` (video rows) in natural order of their file names.
+pub fn natural_order(rows: &[Row], files: &[usize]) -> Vec<usize> {
+    let name = |i: usize| rows[i].source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut v: Vec<usize> = files.iter().copied().filter(|&i| i < rows.len() && rows[i].subtitle_of.is_none()).collect();
+    v.sort_by(|&a, &b| natural_cmp(&name(a), &name(b)).then_with(|| rows[a].source.cmp(&rows[b].source)));
+    v
+}
+
+/// A match set that pairs `ordered` files (already in the wanted order)
+/// with the season's episodes, starting at episode number `start`.
+/// Files beyond the last episode get no TMDB entry.
+pub fn assign_in_order(
+    rows: &[Row],
+    ordered: &[usize],
+    d: &TvDetails,
+    episodes: &[Episode],
+    season: u32,
+    start: u32,
+) -> MatchSet {
+    let _ = rows;
+    let targets: Vec<Target> = episodes.iter().cloned().map(Target::Episode).collect();
+    let pairs = ordered
+        .iter()
+        .enumerate()
+        .map(|(k, &row)| {
+            let want = start + k as u32;
+            let t = targets
+                .iter()
+                .position(|t| matches!(t, Target::Episode(e) if e.season == season && e.episode == want));
+            Pair { row, target: t, include: true }
+        })
+        .collect();
+    MatchSet { kind: GroupKind::Show, tmdb_id: d.id, title: d.name.clone(), year: d.year, targets, pairs }
+}
+
+/// Warning when the ticked files do not fill the season from `start`.
+pub fn count_warning(set: &MatchSet, start: u32) -> Option<String> {
+    let files = set.pairs.iter().filter(|p| p.include).count();
+    let eps = set
+        .targets
+        .iter()
+        .filter(|t| matches!(t, Target::Episode(e) if e.episode >= start))
+        .count();
+    if files == eps {
+        return None;
+    }
+    Some(if files > eps {
+        format!(
+            "{files} files but only {eps} episodes from episode {start}: DVD rips often have a play-all title or extras. Untick those files, or give them another episode."
+        )
+    } else {
+        format!("{files} files for {eps} episodes from episode {start}: some episodes have no file.")
+    })
+}
+
+/// Move the file at position `pos` in the assignment one step up or down
+/// (changes the file order; the episodes stay in order).
+pub fn move_file(ordered: &mut Vec<usize>, pos: usize, down: bool) {
+    if pos >= ordered.len() {
+        return;
+    }
+    let to = if down { pos + 1 } else { pos.wrapping_sub(1) };
+    if to < ordered.len() {
+        ordered.swap(pos, to);
+    }
+}
+
+/// Before a manual TV assignment is written: the chosen files become
+/// episodes, so [`apply`] accepts them.
+pub fn prepare_tv_rows(rows: &mut [Row], files: &[usize]) {
+    for &i in files {
+        if let Some(r) = rows.get_mut(i)
+            && r.subtitle_of.is_none()
+            && r.analysis.kind != Kind::Skip
+        {
+            r.analysis.kind = Kind::Episode;
+            r.analysis.extra = None;
+        }
+    }
+}
+
+/// Before a manual movie assignment: the chosen files become movies.
+pub fn prepare_movie_rows(rows: &mut [Row], files: &[usize]) {
+    for &i in files {
+        if let Some(r) = rows.get_mut(i)
+            && r.subtitle_of.is_none()
+            && r.analysis.kind != Kind::Skip
+        {
+            r.analysis.kind = Kind::Movie;
+        }
+    }
+}
+
+/// Movie match for blind files: every chosen file is the movie (parts of
+/// one film), not only the longest one.
+pub fn movie_for_files(rows: &[Row], files: &[usize], d: &crate::tmdb::MovieDetails) -> MatchSet {
+    let _ = rows;
+    let targets = vec![Target::Movie { title: d.title.clone(), year: d.year, runtime: d.runtime }];
+    let pairs = files
+        .iter()
+        .copied()
+        .filter(|&i| rows.get(i).is_some_and(|r| r.subtitle_of.is_none()))
+        .map(|row| Pair { row, target: Some(0), include: true })
+        .collect();
+    MatchSet { kind: GroupKind::Movie, tmdb_id: d.id, title: d.title.clone(), year: d.year, targets, pairs }
+}
+
+#[cfg(test)]
+mod assign_317_tests {
+    use super::*;
+    use crate::plex::{analyze_files_mode, PlexMode};
+    use std::path::PathBuf;
+
+    fn dvd_rows(n: &[u32]) -> (tempfile::TempDir, Vec<Row>) {
+        let d = tempfile::tempdir().unwrap();
+        for k in n {
+            std::fs::write(d.path().join(format!("VIDEO TS-{k}.mp4")), b"").unwrap();
+        }
+        let mut files: Vec<PathBuf> = std::fs::read_dir(d.path()).unwrap().map(|e| e.unwrap().path()).collect();
+        files.sort();
+        let rows = analyze_files_mode(d.path(), &files, PlexMode::RenameOnly);
+        (d, rows)
+    }
+
+    fn show() -> (TvDetails, Vec<Episode>) {
+        let d = TvDetails { id: 100, name: "Test Show".into(), year: Some(2005), seasons: vec![(1, 4), (2, 4)] };
+        let eps = (1..=4)
+            .map(|e| Episode { season: 2, episode: e, name: format!("Ep {e}"), runtime: Some(42) })
+            .collect();
+        (d, eps)
+    }
+
+    fn name(r: &Row) -> String {
+        r.source.file_name().unwrap().to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn natural_order_puts_2_before_11() {
+        assert_eq!(natural_cmp("VIDEO TS-2.mp4", "VIDEO TS-11.mp4"), std::cmp::Ordering::Less);
+        assert_eq!(natural_cmp("a10", "a10"), std::cmp::Ordering::Equal);
+        assert_eq!(natural_cmp("video ts-9", "VIDEO TS-10"), std::cmp::Ordering::Less);
+        let (_d, rows) = dvd_rows(&[1, 2, 3, 10, 11, 12]);
+        let all: Vec<usize> = (0..rows.len()).collect();
+        let order: Vec<String> = natural_order(&rows, &all).iter().map(|&i| name(&rows[i])).collect();
+        assert_eq!(order, ["VIDEO TS-1.mp4", "VIDEO TS-2.mp4", "VIDEO TS-3.mp4", "VIDEO TS-10.mp4", "VIDEO TS-11.mp4", "VIDEO TS-12.mp4"]);
+    }
+
+    #[test]
+    fn assign_in_order_pairs_files_with_season_episodes_and_applies() {
+        let (_d, mut rows) = dvd_rows(&[1, 2, 3, 4]);
+        assert!(rows.iter().all(|r| r.analysis.kind == Kind::Movie), "blind files are detected as movies");
+        let all: Vec<usize> = (0..rows.len()).collect();
+        let ordered = natural_order(&rows, &all);
+        let (d, eps) = show();
+        let set = assign_in_order(&rows, &ordered, &d, &eps, 2, 1);
+        assert_eq!(count_warning(&set, 1), None, "4 files, 4 episodes");
+        prepare_tv_rows(&mut rows, &ordered);
+        let changed = apply(&mut rows, &set, false);
+        assert_eq!(changed.len(), 4);
+        for (k, &i) in ordered.iter().enumerate() {
+            assert_eq!(rows[i].analysis.kind, Kind::Episode);
+            assert_eq!(rows[i].analysis.season, Some(2));
+            assert_eq!(rows[i].analysis.episode, Some(k as u32 + 1));
+            assert_eq!(rows[i].analysis.episode_title.as_deref(), Some(format!("Ep {}", k + 1).as_str()));
+            assert_eq!(rows[i].analysis.title, "Test Show");
+        }
+    }
+
+    #[test]
+    fn start_episode_untick_shift_and_count_warning() {
+        let (_d, rows) = dvd_rows(&[1, 2, 11]);
+        let all: Vec<usize> = (0..rows.len()).collect();
+        let mut ordered = natural_order(&rows, &all);
+        let (d, eps) = show();
+        let set = assign_in_order(&rows, &ordered, &d, &eps, 2, 3);
+        let got: Vec<Option<u32>> = set
+            .pairs
+            .iter()
+            .map(|p| p.target.and_then(|t| match &set.targets[t] { Target::Episode(e) => Some(e.episode), _ => None }))
+            .collect();
+        assert_eq!(got, [Some(3), Some(4), None]);
+        assert!(count_warning(&set, 3).unwrap().contains("3 files but only 2 episodes"));
+        // shift: move the last file up
+        move_file(&mut ordered, 2, false);
+        assert_eq!(name(&rows[ordered[1]]), "VIDEO TS-11.mp4");
+        let mut set = assign_in_order(&rows, &ordered, &d, &eps, 2, 1);
+        set.toggle(2);
+        assert!(!set.pairs[2].include);
+        assert!(count_warning(&set, 1).unwrap().contains("2 files for 4 episodes"));
+    }
+
+    #[test]
+    fn movie_assignment_names_every_chosen_file() {
+        let (_d, mut rows) = dvd_rows(&[1, 2]);
+        let all: Vec<usize> = (0..rows.len()).collect();
+        let md = crate::tmdb::MovieDetails { id: 7, title: "Some Film".into(), year: Some(1999), runtime: Some(100), videos: vec![] };
+        let set = movie_for_files(&rows, &all, &md);
+        assert_eq!(set.pairs.len(), 2);
+        prepare_movie_rows(&mut rows, &all);
+        let changed = apply(&mut rows, &set, false);
+        assert_eq!(changed.len(), 2);
+        assert!(rows.iter().all(|r| r.analysis.kind == Kind::Movie && r.analysis.title == "Some Film" && r.analysis.year == Some(1999)));
+    }
+}

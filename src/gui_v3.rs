@@ -116,6 +116,12 @@ pub(super) struct PlexState {
     /// Shows confirmed on TMDB this session, so episode titles can be filled
     /// later (checkbox turned on, or another season of the same show).
     pub confirmed_shows: Vec<(u64, String, Option<u16>)>,
+    /// 3.1.17: note shown next to Select all when nothing can be ticked.
+    pub tick_note: Option<String>,
+    /// 3.1.17: Auto / TV shows / Movies, for this session only (not saved).
+    pub content_mode: plex::ContentMode,
+    /// Rows as detected by the scan (Auto), to switch modes without a rescan.
+    pub auto_rows: Vec<plex::Row>,
 }
 
 impl PlexState {
@@ -766,6 +772,7 @@ impl App {
         exts.extend(plex::SUBTITLE_EXTS.iter().map(|s| s.to_string()));
         let filter = Filter::Exts(exts);
         self.plex.report = None;
+        self.plex.tick_note = None;
         self.plex.undo_report = None;
         self.plex.pick = None;
         self.plex.status = format!("Scanning {}…", root.display());
@@ -803,6 +810,20 @@ impl App {
         }));
     }
 
+    /// 3.1.17: the content mode changed. Start again from what the scan
+    /// detected (the Auto result) and apply the new mode. Manual and TMDB
+    /// changes made in the previous mode are dropped, like a rescan.
+    fn plex_switch_content_mode(&mut self) {
+        if self.plex.root.is_some() && !self.plex.busy() && self.plex.auto_rows.len() == self.plex.rows.len() {
+            self.plex.rows = self.plex.auto_rows.clone();
+            plex::apply_content_mode(&mut self.plex.rows, self.plex.content_mode);
+            self.plex.tick_note = None;
+            self.plex.selected = None;
+            self.plex_rebuild_plan();
+        }
+        self.lookup.close_all_for_mode();
+    }
+
     /// 3.1.15: rows that a tick can actually change (see
     /// [`plex::tickable_rows`]), with the same inputs as the current plan.
     pub(crate) fn plex_tickable(&mut self) -> Vec<bool> {
@@ -832,12 +853,17 @@ impl App {
     /// Select all / Select none for the Movies & TV file list (folder
     /// renames have their own ticks and are not changed).
     fn plex_select_rows(&mut self, all: bool) {
+        self.plex.tick_note = None;
         if all {
             let t = self.plex_tickable();
             let n = plex::select_all_tickable(&mut self.plex.rows, &t);
             self.plex.status = format!(
                 "Select all: {n} more file(s) ticked. Files that are already correct, skipped or not identified stay unticked."
             );
+            if !t.iter().any(|x| *x) {
+                self.plex.tick_note =
+                    Some("Nothing to tick: no file here has a new name yet. Look up or correct a file first.".into());
+            }
         } else {
             let n = plex::select_none(&mut self.plex.rows);
             self.plex.status = format!("Select none: {n} file(s) unticked.");
@@ -921,6 +947,8 @@ impl App {
                     self.plex.scanned_mode = mode;
                     self.plex.fixes.clear();
                     self.plex.rows = rows;
+                    self.plex.auto_rows = self.plex.rows.clone();
+                    plex::apply_content_mode(&mut self.plex.rows, self.plex.content_mode);
                     self.plex.skipped = skipped;
                     self.plex.errors = errors;
                     self.plex.selected = None;
@@ -1064,6 +1092,7 @@ impl App {
     }
 
     fn plex_after_disk_change(&mut self) {
+        self.plex.tick_note = None;
         self.plex.rows.clear();
         self.plex.fixes.clear();
         self.plex.plan = None;
@@ -1380,6 +1409,31 @@ impl App {
                     }
                 }
                 ui.horizontal(|ui| {
+                    ui.add_space(fs * 1.2);
+                    ui.label(RichText::new("What is in the folder?").strong());
+                    let before = self.plex.content_mode;
+                    ui.radio_value(&mut self.plex.content_mode, plex::ContentMode::Auto, "Auto").on_hover_text(
+                        "Detect movies and TV episodes from the file and folder names, as before.",
+                    );
+                    ui.radio_value(&mut self.plex.content_mode, plex::ContentMode::Tv, "TV shows").on_hover_text(
+                        "Every file is a TV episode. Look up a show by name and year, pick the season and the first episode. Movie detection is off. Useful for DVD rips with names like VIDEO TS-1.",
+                    );
+                    ui.radio_value(&mut self.plex.content_mode, plex::ContentMode::Movies, "Movies").on_hover_text(
+                        "Every file is a movie. Look up movies by title and year. TV detection is off.",
+                    );
+                    if before != self.plex.content_mode {
+                        self.plex_switch_content_mode();
+                    }
+                    ui.label(
+                        RichText::new(match self.plex.content_mode {
+                            plex::ContentMode::Auto => "movies and episodes detected from the names",
+                            plex::ContentMode::Tv => "every file is a TV episode",
+                            plex::ContentMode::Movies => "every file is a movie",
+                        })
+                        .weak(),
+                    );
+                });
+                ui.horizontal(|ui| {
                     ui.label(RichText::new("2").strong().color(accent(ui)));
                     ui.label(RichText::new("Mode").strong());
                     let before = self.s.plex.rename_only;
@@ -1410,6 +1464,8 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.add_space(fs * 1.2);
                     let before = self.s.plex.episode_titles;
+                    // 3.1.17: no episode titles in Movies mode.
+                    if self.plex.content_mode != plex::ContentMode::Movies {
                     ui.checkbox(&mut self.s.plex.episode_titles, "Episode titles").on_hover_text(
                         "Add the episode name after the number, e.g. Show (2015) - s01e03 - Episode Title.                          When TMDB has confirmed the show, titles are filled for every episode of that show                          (one request per season). Off: new names have no episode title, even if the file name had one.",
                     );
@@ -1419,6 +1475,7 @@ impl App {
                             self.plex_fill_titles_for_confirmed_shows(ctx);
                         }
                         self.plex_rebuild_plan();
+                    }
                     }
                     let before_pickup = self.s.plex.pickup_subtitles;
                     ui.checkbox(&mut self.s.plex.pickup_subtitles, "Move subtitles next to videos")
@@ -1668,8 +1725,21 @@ impl App {
             })
             .count();
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!("Movies {}", count(Kind::Movie)));
-            ui.label(format!("· Episodes {}", count(Kind::Episode)));
+            // 3.1.17: counts fit the content mode.
+            match self.plex.content_mode {
+                plex::ContentMode::Auto => {
+                    ui.label(format!("Movies {}", count(Kind::Movie)));
+                    ui.label(format!("· Episodes {}", count(Kind::Episode)));
+                }
+                plex::ContentMode::Tv => {
+                    ui.label(RichText::new("TV shows mode").strong());
+                    ui.label(format!("· Episodes {}", count(Kind::Episode)));
+                }
+                plex::ContentMode::Movies => {
+                    ui.label(RichText::new("Movies mode").strong());
+                    ui.label(format!("· Movies {}", count(Kind::Movie)));
+                }
+            }
             ui.label(format!("· Extras {}", count(Kind::Extra)));
             ui.label(format!("· Subtitles {subs}"));
             ui.label(format!("· Skipped {}", count(Kind::Skip)));
@@ -1705,6 +1775,9 @@ impl App {
             }
             if ui.small_button("Select none").on_hover_text("Untick every file. Folder renames keep their own ticks.").clicked() {
                 select = Some(false);
+            }
+            if let Some(note) = &self.plex.tick_note {
+                ui.label(RichText::new(note).color(amber()).small());
             }
         });
         let tickable = self.plex_tickable();
@@ -1749,17 +1822,22 @@ impl App {
             .header(row_h + 4.0, |mut h| {
                 let new_col = if self.plex.scanned_mode == PlexMode::RenameOnly { "New name" } else { "New location" };
                 h.col(|ui| {
-                    // 3.1.15: master tick box - all tickable rows ticked,
-                    // some (mixed), or none. Click: tick all tickable / untick all.
-                    let elig = tickable.iter().filter(|t| **t).count();
-                    let on = rows.iter().zip(&tickable).filter(|(r, t)| **t && r.include).count();
-                    let mut all = elig > 0 && on == elig;
+                    // 3.1.15 / 3.1.17: master tick box. Empty when no file row
+                    // is ticked, ticked when every row that would change is
+                    // ticked, a dash otherwise. A click ticks the rows that
+                    // would change, or unticks every row (also rows that are
+                    // ticked but would not change).
+                    let state = plex::header_tick_state(rows, &tickable);
+                    let mut all = state == plex::HeaderTick::All;
                     let resp = ui
-                        .add_enabled(elig > 0 || rows.iter().any(|r| r.include), egui::Checkbox::new(&mut all, "").indeterminate(on > 0 && on < elig))
-                        .on_hover_text("Tick all files that would be renamed or moved, or untick all")
-                        .on_disabled_hover_text("No file would change");
+                        .add_enabled(
+                            tickable.iter().any(|t| *t) || rows.iter().any(|r| r.include),
+                            egui::Checkbox::new(&mut all, "").indeterminate(state == plex::HeaderTick::Some),
+                        )
+                        .on_hover_text("Tick all files that would be renamed or moved, or untick every file")
+                        .on_disabled_hover_text("No file is ticked and no file would change");
                     if resp.changed() {
-                        select = Some(all);
+                        select = Some(plex::header_click_selects_all(rows, &tickable));
                     }
                 });
                 for (i, title) in ["Match", "Type", "Current file", new_col, "Why"].into_iter().enumerate() {

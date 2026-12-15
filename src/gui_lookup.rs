@@ -27,6 +27,8 @@ enum Msg {
     Movie { ticket: u64, result: Result<MovieDetails, String> },
     Show { ticket: u64, key: (u64, u32), result: Result<(TvDetails, Vec<Episode>), String> },
     Poster { path: String, result: Result<Vec<u8>, String> },
+    /// 3.1.17: episodes of one season for the assignment window.
+    Season { ticket: u64, key: (u64, u32), result: Result<Vec<Episode>, String> },
 }
 
 /// Match window click: (pair, new target, up/down step, toggle tick).
@@ -87,6 +89,8 @@ pub(super) struct LookupState {
     /// Request focus in the title box the first frame the prompt is open.
     manual_focus: bool,
     pub status: String,
+    /// 3.1.17: assign blind files to a season or a movie.
+    assign: Option<Assign>,
 }
 
 impl Default for LookupState {
@@ -109,6 +113,7 @@ impl Default for LookupState {
             manual: None,
             manual_focus: false,
             status: String::new(),
+            assign: None,
         }
     }
 }
@@ -167,6 +172,9 @@ impl App {
                     if let Ok(list) = &result {
                         self.lookup.searches.insert(key, list.clone());
                     }
+                    if let Some(a) = self.lookup.assign.as_mut().filter(|a| a.ticket == ticket) {
+                        a.results = Some(result.clone());
+                    }
                     if let Some(p) = self.lookup.picker.as_mut().filter(|p| p.ticket == ticket) {
                         p.results = Some(result);
                     }
@@ -177,7 +185,11 @@ impl App {
                         self.lookup.movies.insert(d.id, d.clone());
                     }
                     if let Some(m) = self.lookup.matcher.as_mut().filter(|m| m.ticket == ticket) {
-                        m.set = Some(result.map(|d| MatchSet::for_movie(&m.group, &self.plex.rows, &d)));
+                        m.set = Some(result.clone().map(|d| MatchSet::for_movie(&m.group, &self.plex.rows, &d)));
+                    }
+                    if let Some(a) = self.lookup.assign.as_mut().filter(|a| a.ticket == ticket) {
+                        a.movie = Some(result.clone());
+                        a.dirty = true;
                     }
                 }
                 Msg::Show { ticket, key, result } => {
@@ -186,7 +198,28 @@ impl App {
                         self.lookup.shows.insert(key, d.clone());
                     }
                     if let Some(m) = self.lookup.matcher.as_mut().filter(|m| m.ticket == ticket) {
-                        m.set = Some(result.map(|(t, eps)| MatchSet::for_show(&m.group, &self.plex.rows, &t, &eps)));
+                        m.set = Some(result.clone().map(|(t, eps)| MatchSet::for_show(&m.group, &self.plex.rows, &t, &eps)));
+                    }
+                    if key.1 == 0
+                        && let Some(a) = self.lookup.assign.as_mut().filter(|a| a.ticket == ticket)
+                    {
+                        a.details = Some(result.clone().map(|(t, _)| t));
+                        self.assign_load_season(ctx);
+                    }
+                }
+                Msg::Season { ticket, key, result } => {
+                    self.lookup.pending.remove(&ticket);
+                    if let Ok(eps) = &result
+                        && let Some(a) = self.lookup.assign.as_ref()
+                        && let Some(Ok(d)) = &a.details
+                    {
+                        self.lookup.shows.insert(key, (d.clone(), eps.clone()));
+                    }
+                    if let Some(a) = self.lookup.assign.as_mut()
+                        && a.chosen.as_ref().is_some_and(|c| c.id == key.0)
+                    {
+                        a.episodes.insert(key.1, result);
+                        a.dirty = true;
                     }
                 }
                 Msg::Poster { path, result } => {
@@ -272,7 +305,20 @@ impl App {
         self.lookup_open_picker(ctx, group, guess);
     }
 
-    fn lookup_open_picker(&mut self, ctx: &egui::Context, group: Group, q: ManualQuery) {
+    /// 3.1.17: the search kind forced by the content mode, if any.
+    fn mode_kind(&self) -> Option<SearchKind> {
+        match self.plex.content_mode {
+            plex::ContentMode::Auto => None,
+            plex::ContentMode::Tv => Some(SearchKind::Tv),
+            plex::ContentMode::Movies => Some(SearchKind::Movie),
+        }
+    }
+
+    fn lookup_open_picker(&mut self, ctx: &egui::Context, mut group: Group, mut q: ManualQuery) {
+        if let Some(k) = self.mode_kind() {
+            q.kind = k;
+            group.kind = if k == SearchKind::Tv { GroupKind::Show } else { GroupKind::Movie };
+        }
         self.lookup.picker = Some(Picker {
             group,
             kind: q.kind,
@@ -285,7 +331,11 @@ impl App {
         self.lookup_search(ctx);
     }
 
-    fn lookup_open_prompt(&mut self, group: Group, q: ManualQuery) {
+    fn lookup_open_prompt(&mut self, mut group: Group, mut q: ManualQuery) {
+        if let Some(k) = self.mode_kind() {
+            q.kind = k;
+            group.kind = if k == SearchKind::Tv { GroupKind::Show } else { GroupKind::Movie };
+        }
         self.lookup.manual = Some(ManualPrompt {
             group,
             title: q.title,
@@ -344,6 +394,11 @@ impl App {
     /// "What you have" strip above the Plex table.
     pub(super) fn lookup_strip(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         if self.plex.rows.is_empty() || self.plex.busy() {
+            return;
+        }
+        // 3.1.17: TV shows / Movies mode have their own lookup controls.
+        if self.plex.content_mode != plex::ContentMode::Auto {
+            self.mode_lookup_strip(ui);
             return;
         }
         let sig = rows_signature(&self.plex.rows);
@@ -417,6 +472,7 @@ impl App {
         self.lookup_picker_window(ctx);
         self.lookup_manual_window(ctx);
         self.lookup_match_window(ctx);
+        self.assign_window(ctx);
     }
 
     /// When a search comes back with no matches, open the name prompt once.
@@ -459,8 +515,12 @@ impl App {
             ui.label(RichText::new(p.group.summary()).weak());
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut p.kind, SearchKind::Movie, "Movie");
-                ui.selectable_value(&mut p.kind, SearchKind::Tv, "TV show");
+                if self.plex.content_mode == plex::ContentMode::Auto {
+                    ui.selectable_value(&mut p.kind, SearchKind::Movie, "Movie");
+                    ui.selectable_value(&mut p.kind, SearchKind::Tv, "TV show");
+                } else {
+                    ui.label(RichText::new(if p.kind == SearchKind::Tv { "TV show" } else { "Movie" }).strong());
+                }
                 let r1 = ui.add(egui::TextEdit::singleline(&mut p.query).desired_width(fs * 16.0).hint_text("Title"));
                 ui.label("Year");
                 let r2 = ui.add(egui::TextEdit::singleline(&mut p.year).desired_width(fs * 4.5).hint_text("any"));
@@ -585,10 +645,13 @@ impl App {
             ui.heading("Type the name");
             ui.label("The filename may not be a good search. Type the movie or TV show name, and a 4-digit year if you know it.");
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut p.kind, SearchKind::Movie, "Movie");
-                ui.selectable_value(&mut p.kind, SearchKind::Tv, "TV show");
-            });
+            // 3.1.17: TV shows / Movies mode search only that kind.
+            if self.plex.content_mode == plex::ContentMode::Auto {
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut p.kind, SearchKind::Movie, "Movie");
+                    ui.selectable_value(&mut p.kind, SearchKind::Tv, "TV show");
+                });
+            }
             ui.horizontal(|ui| {
                 ui.label("Name");
                 let r = ui.add(
@@ -833,6 +896,599 @@ impl App {
             self.lookup_search(ctx);
         } else if !close && !modal.should_close() {
             self.lookup.matcher = Some(m);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 3.1.17: assign blind files (DVD rips) to a TV show season or to a movie.
+// ---------------------------------------------------------------------------
+
+/// Window that assigns files in natural name order to the episodes of one
+/// TMDB season, or to one movie.
+struct Assign {
+    /// Movie or TV.
+    kind: SearchKind,
+    title: String,
+    year: String,
+    error: String,
+    /// Files in the wanted order (natural name order at the start).
+    ordered: Vec<usize>,
+    /// Files a row tick / selection narrowed this to, for the label.
+    scope: String,
+    results: Option<Result<Vec<Match>, String>>,
+    ticket: u64,
+    chosen: Option<Match>,
+    details: Option<Result<TvDetails, String>>,
+    movie: Option<Result<MovieDetails, String>>,
+    season: u32,
+    start: u32,
+    /// Season episodes per season number (None while loading / failed).
+    episodes: HashMap<u32, Result<Vec<Episode>, String>>,
+    set: Option<MatchSet>,
+    /// Rebuild `set` after an order, tick, season or start change.
+    dirty: bool,
+    focus: bool,
+    searched: bool,
+}
+
+impl Assign {
+    fn rebuild(&mut self, rows: &[plex::Row], shows: &HashMap<(u64, u32), (TvDetails, Vec<Episode>)>) {
+        self.dirty = false;
+        let Some(c) = &self.chosen else {
+            self.set = None;
+            return;
+        };
+        match self.kind {
+            SearchKind::Movie => {
+                self.set = self.movie.as_ref().and_then(|m| m.as_ref().ok()).map(|d| lookup::movie_for_files(rows, &self.ordered, d));
+            }
+            SearchKind::Tv => {
+                let Some(Ok(d)) = &self.details else {
+                    self.set = None;
+                    return;
+                };
+                let eps = self
+                    .episodes
+                    .get(&self.season)
+                    .and_then(|e| e.as_ref().ok())
+                    .cloned()
+                    .or_else(|| shows.get(&(c.id, self.season)).map(|(_, e)| e.clone()));
+                let Some(eps) = eps else {
+                    self.set = None;
+                    return;
+                };
+                let old = self.set.take();
+                let mut set = lookup::assign_in_order(rows, &self.ordered, d, &eps, self.season, self.start);
+                // Keep ticks the user changed.
+                if let Some(old) = old.filter(|o| o.tmdb_id == set.tmdb_id) {
+                    for p in set.pairs.iter_mut() {
+                        if let Some(o) = old.pairs.iter().find(|o| o.row == p.row) {
+                            p.include = o.include;
+                        }
+                    }
+                    let _ = c;
+                }
+                self.set = Some(set);
+            }
+        }
+    }
+}
+
+impl LookupState {
+    /// Close every lookup window (the content mode changed).
+    pub(super) fn close_all_for_mode(&mut self) {
+        self.picker = None;
+        self.manual = None;
+        self.matcher = None;
+        self.assign = None;
+        self.status.clear();
+    }
+}
+
+impl App {
+    /// Files for an assignment: the ticked files, else the selected file's
+    /// folder is not used; without ticks, every file of the scan.
+    fn assign_scope(&self) -> (Vec<usize>, String) {
+        let rows = &self.plex.rows;
+        let ticked: Vec<usize> =
+            (0..rows.len()).filter(|&i| rows[i].include && rows[i].subtitle_of.is_none() && rows[i].analysis.kind != Kind::Skip).collect();
+        if !ticked.is_empty() {
+            let n = ticked.len();
+            return (ticked, format!("the {n} ticked file{}", if n == 1 { "" } else { "s" }));
+        }
+        let all: Vec<usize> =
+            (0..rows.len()).filter(|&i| rows[i].subtitle_of.is_none() && rows[i].analysis.kind != Kind::Skip).collect();
+        (all, "every file in this scan".into())
+    }
+
+    fn assign_open(&mut self, kind: SearchKind) {
+        let (files, scope) = self.assign_scope();
+        let ordered = lookup::natural_order(&self.plex.rows, &files);
+        self.lookup.picker = None;
+        self.lookup.manual = None;
+        self.lookup.matcher = None;
+        self.lookup.assign = Some(Assign {
+            kind,
+            title: String::new(),
+            year: String::new(),
+            error: String::new(),
+            ordered,
+            scope,
+            results: None,
+            ticket: 0,
+            chosen: None,
+            details: None,
+            movie: None,
+            season: 1,
+            start: 1,
+            episodes: HashMap::new(),
+            set: None,
+            dirty: false,
+            focus: true,
+            searched: false,
+        });
+    }
+
+    fn assign_search(&mut self, ctx: &egui::Context) {
+        let Some(auth) = self.tmdb_auth() else { return };
+        let lang = self.s.plex.tmdb_language.clone();
+        let Some(a) = self.lookup.assign.as_mut() else { return };
+        let (kind, q) = (a.kind, a.title.trim().to_string());
+        if q.is_empty() {
+            a.error = "Type the name first.".into();
+            return;
+        }
+        let year = match lookup::parse_manual_year(&a.year) {
+            Ok(y) => y,
+            Err(e) => {
+                a.error = e;
+                return;
+            }
+        };
+        a.error.clear();
+        a.searched = true;
+        a.chosen = None;
+        a.set = None;
+        let key = search_key(kind, &q, year, &lang);
+        if let Some(hit) = self.lookup.searches.get(&key).cloned() {
+            a.results = Some(Ok(hit));
+            return;
+        }
+        let ticket = self.next_gen();
+        let a = self.lookup.assign.as_mut().unwrap();
+        a.ticket = ticket;
+        a.results = None;
+        let (tx, ctx) = (self.lookup.tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let result = tmdb::search(kind, &q, year, &lang, &auth);
+            let _ = tx.send(Msg::Search { ticket, key, result });
+            ctx.request_repaint();
+        });
+    }
+
+    /// Load the chosen show (season list) or movie.
+    fn assign_choose(&mut self, ctx: &egui::Context, m: Match) {
+        let Some(auth) = self.tmdb_auth() else { return };
+        let lang = self.s.plex.tmdb_language.clone();
+        let id = m.id;
+        let Some(a) = self.lookup.assign.as_mut() else { return };
+        a.chosen = Some(m);
+        a.details = None;
+        a.movie = None;
+        a.episodes.clear();
+        a.set = None;
+        let tv = a.kind == SearchKind::Tv;
+        if tv && let Some((d, _)) = self.lookup.shows.get(&(id, 0)).or_else(|| {
+            self.lookup.shows.iter().find(|((i, _), _)| *i == id).map(|(_, v)| v)
+        }) {
+            a.details = Some(Ok(d.clone()));
+        }
+        if !tv && let Some(d) = self.lookup.movies.get(&id) {
+            a.movie = Some(Ok(d.clone()));
+        }
+        let cached = if tv { a.details.is_some() } else { a.movie.is_some() };
+        if !cached {
+            let ticket = self.next_gen();
+            let a = self.lookup.assign.as_mut().unwrap();
+            a.ticket = ticket;
+            let (tx, ctx2) = (self.lookup.tx.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                let msg = if tv {
+                    let result = tmdb::tv_details(id, &lang, &auth).map(|t| (t, vec![]));
+                    Msg::Show { ticket, key: (id, 0), result }
+                } else {
+                    Msg::Movie { ticket, result: tmdb::movie_details(id, &lang, &auth) }
+                };
+                let _ = tx.send(msg);
+                ctx2.request_repaint();
+            });
+        }
+        self.assign_load_season(ctx);
+    }
+
+    /// Load the episodes of the chosen season when missing.
+    fn assign_load_season(&mut self, ctx: &egui::Context) {
+        let Some(a) = self.lookup.assign.as_mut() else { return };
+        if a.kind != SearchKind::Tv {
+            a.dirty = true;
+            return;
+        }
+        let Some(Ok(d)) = a.details.clone() else { return };
+        if !d.seasons.is_empty() && !d.seasons.iter().any(|(s, _)| *s == a.season) {
+            a.season = d.seasons.iter().map(|(s, _)| *s).find(|s| *s >= 1).unwrap_or(d.seasons[0].0);
+        }
+        let season = a.season;
+        if a.episodes.contains_key(&season) {
+            a.dirty = true;
+            return;
+        }
+        if let Some((_, eps)) = self.lookup.shows.get(&(d.id, season)).filter(|(_, e)| !e.is_empty()) {
+            a.episodes.insert(season, Ok(eps.clone()));
+            a.dirty = true;
+            return;
+        }
+        let Some(auth) = self.tmdb_auth() else { return };
+        let lang = self.s.plex.tmdb_language.clone();
+        let ticket = self.next_gen();
+        let id = d.id;
+        let (tx, ctx2) = (self.lookup.tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let result = tmdb::season(id, season, &lang, &auth);
+            let _ = tx.send(Msg::Season { ticket, key: (id, season), result });
+            ctx2.request_repaint();
+        });
+    }
+
+    /// The assignment window (call every frame).
+    pub(super) fn assign_window(&mut self, ctx: &egui::Context) {
+        let Some(mut a) = self.lookup.assign.take() else { return };
+        let fs = self.s.font_size;
+        let rows = self.plex.rows.clone();
+        let mut search = false;
+        let mut choose: Option<Match> = None;
+        let mut season_changed = false;
+        let mut ok = false;
+        let mut close = false;
+        let mut back = false;
+        let tv = a.kind == SearchKind::Tv;
+        let modal = egui::Modal::new(egui::Id::unique("assign-window")).show(ctx, |ui| {
+            ui.set_width((fs * 54.0).min(ctx.content_rect().width() - 40.0));
+            ui.heading(if tv { "Assign files to TV episodes" } else { "Assign files to a movie" });
+            ui.label(
+                RichText::new(if tv {
+                    format!(
+                        "For {}. Files are taken in name order (VIDEO TS-2 before VIDEO TS-11). Nothing changes until you click OK, and nothing is moved until Apply.",
+                        a.scope
+                    )
+                } else {
+                    format!("For {}. Nothing changes until you click OK, and nothing is moved until Apply.", a.scope)
+                })
+                .weak(),
+            );
+            ui.horizontal(|ui| {
+                ui.label(if tv { "Show name" } else { "Movie title" });
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut a.title)
+                        .id_salt("assign-title")
+                        .desired_width(fs * 18.0)
+                        .hint_text(if tv { "TV show name" } else { "Movie title" }),
+                );
+                if a.focus {
+                    r.request_focus();
+                    a.focus = false;
+                }
+                ui.label("Year");
+                ui.add(egui::TextEdit::singleline(&mut a.year).id_salt("assign-year").desired_width(fs * 4.5).hint_text("optional"));
+                if ui.button("Search TMDB").clicked() {
+                    search = true;
+                }
+            });
+            if ui.input(|i| i.key_pressed(egui::Key::Enter)) && a.chosen.is_none() && !a.title.trim().is_empty() {
+                search = true;
+            }
+            if !a.error.is_empty() {
+                ui.label(RichText::new(&a.error).color(red()));
+            }
+            if a.chosen.is_none() && a.searched {
+                match &a.results {
+                    None => {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label("Searching TMDB…");
+                        });
+                    }
+                    Some(Err(e)) => {
+                        ui.label(RichText::new(e.as_str()).color(red()));
+                    }
+                    Some(Ok(list)) if list.is_empty() => {
+                        ui.label("No results. Check the spelling, or leave the year empty.");
+                    }
+                    Some(Ok(list)) => {
+                        egui::ScrollArea::vertical().id_salt("assign-results").max_height(fs * 14.0).show(ui, |ui| {
+                            for m in list.iter().take(20) {
+                                ui.horizontal(|ui| {
+                                    if ui.button("Choose").clicked() {
+                                        choose = Some(m.clone());
+                                    }
+                                    ui.label(RichText::new(plex::name_with_year(&m.title, m.year)).strong());
+                                    if !m.original_title.is_empty() && m.original_title != m.title {
+                                        ui.label(RichText::new(&m.original_title).weak());
+                                    }
+                                });
+                            }
+                        });
+                    }
+                }
+            }
+            if let Some(c) = a.chosen.clone() {
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("Chosen: {}", plex::name_with_year(&c.title, c.year))).strong());
+                    if ui.small_button("Choose another").clicked() {
+                        back = true;
+                    }
+                });
+                if tv {
+                    match &a.details {
+                        None => {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label("Getting the seasons from TMDB…");
+                            });
+                        }
+                        Some(Err(e)) => {
+                            ui.label(RichText::new(e.as_str()).color(red()));
+                        }
+                        Some(Ok(d)) => {
+                            let seasons = d.seasons.clone();
+                            ui.horizontal(|ui| {
+                                ui.label("Season");
+                                let label = |s: u32| if s == 0 { "Specials".to_string() } else { format!("Season {s}") };
+                                egui::ComboBox::from_id_salt("assign-season").selected_text(label(a.season)).show_ui(ui, |ui| {
+                                    for (s, n) in &seasons {
+                                        if ui.selectable_label(a.season == *s, format!("{} ({n} episodes)", label(*s))).clicked()
+                                            && a.season != *s
+                                        {
+                                            a.season = *s;
+                                            season_changed = true;
+                                        }
+                                    }
+                                });
+                                ui.label("Start at episode");
+                                let mut start = a.start as i32;
+                                if ui.add(egui::DragValue::new(&mut start).range(1..=999)).changed() {
+                                    a.start = start.max(1) as u32;
+                                    a.dirty = true;
+                                }
+                            });
+                            if let Some(Err(e)) = a.episodes.get(&a.season) {
+                                ui.label(RichText::new(e.as_str()).color(red()));
+                            }
+                        }
+                    }
+                } else if let Some(Err(e)) = &a.movie {
+                    ui.label(RichText::new(e.as_str()).color(red()));
+                }
+                if a.dirty {
+                    a.rebuild(&rows, &self.lookup.shows);
+                }
+                match &mut a.set {
+                    None if a.details.as_ref().is_some_and(|d| d.is_ok()) || a.movie.as_ref().is_some_and(|m| m.is_ok()) => {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label("Getting the details from TMDB…");
+                        });
+                    }
+                    None => {}
+                    Some(set) => {
+                        if tv && let Some(w) = lookup::count_warning(set, a.start) {
+                            ui.label(RichText::new(w).color(amber()));
+                        }
+                        let labels: Vec<String> = set.targets.iter().map(Target::label).collect();
+                        let mut toggle: Option<usize> = None;
+                        let mut shift: Option<(usize, bool)> = None;
+                        let mut pick: Option<(usize, Option<usize>)> = None;
+                        egui::ScrollArea::vertical().id_salt("assign-grid").max_height(ctx.content_rect().height() * 0.5).show(ui, |ui| {
+                            egui::Grid::new("assign-pairs").num_columns(if tv { 4 } else { 3 }).striped(true).spacing([8.0, 4.0]).show(ui, |ui| {
+                                ui.label("");
+                                ui.label(RichText::new("Your file (name order)").strong());
+                                if tv {
+                                    ui.label("");
+                                }
+                                ui.label(RichText::new(if tv { "Becomes" } else { "Movie" }).strong());
+                                ui.end_row();
+                                let n_pairs = set.pairs.len();
+                                for (pi, pair) in set.pairs.iter_mut().enumerate() {
+                                    let r = &rows[pair.row];
+                                    if ui.checkbox(&mut pair.include, "").changed() {
+                                        toggle = Some(pi);
+                                    }
+                                    let name = r.source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                                    let dur = r.duration.map(|d| format!("  ({})", organimizer::duration::label(d))).unwrap_or_default();
+                                    ui.add(egui::Label::new(format!("{name}{dur}")).truncate())
+                                        .on_hover_text(r.source.display().to_string());
+                                    if tv {
+                                        ui.horizontal(|ui| {
+                                            if ui.add_enabled(pi > 0, egui::Button::new("Up").small()).on_hover_text("Move this file one place up").clicked() {
+                                                shift = Some((pi, false));
+                                            }
+                                            let last = pi + 1 == n_pairs;
+                                            if ui.add_enabled(!last, egui::Button::new("Down").small()).on_hover_text("Move this file one place down").clicked() {
+                                                shift = Some((pi, true));
+                                            }
+                                        });
+                                        let current = pair.target.map(|t| labels[t].clone()).unwrap_or_else(|| "(no episode)".into());
+                                        egui::ComboBox::from_id_salt(("assign-target", pi)).width(fs * 20.0).selected_text(current).show_ui(ui, |ui| {
+                                            if ui.selectable_label(pair.target.is_none(), "(none)").clicked() {
+                                                pick = Some((pi, None));
+                                            }
+                                            for (t, l) in labels.iter().enumerate() {
+                                                if ui.selectable_label(pair.target == Some(t), l).clicked() {
+                                                    pick = Some((pi, Some(t)));
+                                                }
+                                            }
+                                        });
+                                    } else {
+                                        ui.label(labels.first().cloned().unwrap_or_default());
+                                    }
+                                    ui.end_row();
+                                }
+                            });
+                        });
+                        if let Some(pi) = toggle {
+                            let _ = pi;
+                            a.dirty = true;
+                        }
+                        if let Some((pi, t)) = pick {
+                            set.reassign(pi, t);
+                        }
+                        let mut resort: Option<(usize, bool, Vec<(usize, bool)>)> = None;
+                        if let Some((pi, down)) = shift {
+                            let row = set.pairs[pi].row;
+                            let ticks: Vec<(usize, bool)> = set.pairs.iter().map(|p| (p.row, p.include)).collect();
+                            resort = Some((row, down, ticks));
+                        }
+                        if let Some((row, down, ticks)) = resort {
+                            if let Some(pos) = a.ordered.iter().position(|&r| r == row) {
+                                lookup::move_file(&mut a.ordered, pos, down);
+                            }
+                            // Rebuild keeps ticks; the order changes the episodes.
+                            a.set = None;
+                            a.rebuild(&rows, &self.lookup.shows);
+                            if let Some(s) = a.set.as_mut() {
+                                for p in s.pairs.iter_mut() {
+                                    if let Some((_, inc)) = ticks.iter().find(|(r, _)| *r == p.row) {
+                                        p.include = *inc;
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(s) = &a.set {
+                            ui.label(format!("{} files get their names from TMDB.", s.applied_count(&rows)));
+                        }
+                    }
+                }
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let can = a.set.is_some();
+                if ui
+                    .add_enabled(can, egui::Button::new("OK - use these names"))
+                    .on_hover_text("Writes the names into the preview. Nothing is moved until you click Apply.")
+                    .clicked()
+                {
+                    ok = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    close = true;
+                }
+            });
+        });
+        if modal.should_close() {
+            close = true;
+        }
+        if search {
+            // The window state is taken out while drawing; put it back first.
+            self.lookup.assign = Some(a);
+            self.assign_search(ctx);
+            return;
+        }
+        if let Some(m) = choose {
+            self.lookup.assign = Some(a);
+            self.assign_choose(ctx, m);
+            return;
+        }
+        if season_changed {
+            self.lookup.assign = Some(a);
+            self.assign_load_season(ctx);
+            if let Some(a) = self.lookup.assign.as_mut() {
+                a.set = None;
+            }
+            return;
+        }
+        if back {
+            a.chosen = None;
+            a.set = None;
+        }
+        if ok {
+            if let Some(set) = a.set.clone() {
+                let files: Vec<usize> = set.pairs.iter().filter(|p| p.include).map(|p| p.row).collect();
+                if tv {
+                    lookup::prepare_tv_rows(&mut self.plex.rows, &files);
+                } else {
+                    lookup::prepare_movie_rows(&mut self.plex.rows, &files);
+                }
+                let mut changed = lookup::apply(&mut self.plex.rows, &set, self.s.plex.tmdb_id_tag);
+                for i in plex::reconcile_show_context(&mut self.plex.rows) {
+                    if !changed.contains(&i) {
+                        changed.push(i);
+                    }
+                }
+                // Subtitles follow their video.
+                for j in 0..self.plex.rows.len() {
+                    if let Some(v) = self.plex.rows[j].subtitle_of
+                        && changed.contains(&v)
+                    {
+                        self.plex.rows[j].analysis = self.plex.rows[v].analysis.clone();
+                    }
+                }
+                self.plex.plan_dirty = true;
+                let tickable = self.plex_tickable();
+                let ticked = plex::tick_after_match(&mut self.plex.rows, &changed, &tickable);
+                self.plex.plan_dirty = true;
+                self.plex.tick_note = None;
+                self.lookup.status = format!(
+                    "{} files named from TMDB ({}); {ticked} ticked. Check the preview, then Apply.",
+                    changed.len(),
+                    plex::name_with_year(&set.title, set.year)
+                );
+                self.plex.status = self.lookup.status.clone();
+                if tv {
+                    let (id, title, year) = (set.tmdb_id, set.title.clone(), set.year);
+                    self.plex_remember_show(id, title.clone(), year);
+                    let _ = ctx;
+                }
+                return;
+            }
+        }
+        if !close {
+            self.lookup.assign = Some(a);
+        }
+    }
+}
+
+impl App {
+    /// 3.1.17: lookup controls for TV shows / Movies mode.
+    fn mode_lookup_strip(&mut self, ui: &mut egui::Ui) {
+        let ready = self.lookup_ready();
+        let tv = self.plex.content_mode == plex::ContentMode::Tv;
+        let (files, scope) = self.assign_scope();
+        ui.horizontal_wrapped(|ui| {
+            let label = if tv { "Look up TV show for these files" } else { "Look up movie for these files" };
+            let hint = if !ready {
+                NO_KEY_HINT
+            } else if tv {
+                "Search TMDB for a TV show by name and year, pick the season and the first episode. The files are assigned in name order, with a preview."
+            } else {
+                "Search TMDB for a movie by title and year and give these files its name, with a preview."
+            };
+            let resp = ui.add_enabled(ready && !files.is_empty(), egui::Button::new(label));
+            let resp = if ready { resp.on_hover_text(hint) } else { resp.on_disabled_hover_text(NO_KEY_HINT) };
+            if resp.clicked() {
+                self.assign_open(if tv { SearchKind::Tv } else { SearchKind::Movie });
+            }
+            ui.label(RichText::new(format!("Uses {scope} ({} file{}). Tick files first to assign only those.", files.len(), if files.len() == 1 { "" } else { "s" })).weak());
+            if !self.lookup.status.is_empty() {
+                ui.label(RichText::new(&self.lookup.status).weak().small());
+            }
+        });
+        if tv {
+            ui.label(
+                RichText::new("Every file is treated as a TV episode. Files without a season and episode number get their numbers from the TV show lookup, or from the correction panel on the right.")
+                    .weak()
+                    .small(),
+            );
         }
     }
 }
