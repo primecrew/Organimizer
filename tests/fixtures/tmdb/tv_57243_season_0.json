@@ -1,0 +1,20 @@
+{
+  "_id": "fixture",
+  "season_number": 0,
+  "name": "Specials",
+  "episodes": [
+    {"season_number": 0, "episode_number": 5, "name": "The Infinite Quest", "runtime": 45},
+    {"season_number": 0, "episode_number": 9, "name": "The Next Doctor", "runtime": 61},
+    {"season_number": 0, "episode_number": 13, "name": "Planet of the Dead", "runtime": 59},
+    {"season_number": 0, "episode_number": 14, "name": "The Waters of Mars", "runtime": 60},
+    {"season_number": 0, "episode_number": 15, "name": "Dreamland", "runtime": 40},
+    {"season_number": 0, "episode_number": 16, "name": "The End of Time (1)", "runtime": 60},
+    {"season_number": 0, "episode_number": 17, "name": "The End of Time (2)", "runtime": 75},
+    {"season_number": 0, "episode_number": 83, "name": "The Day of the Doctor", "runtime": 77},
+    {"season_number": 0, "episode_number": 84, "name": "The Time of the Doctor", "runtime": 60},
+    {"season_number": 0, "episode_number": 137, "name": "The Husbands of River Song", "runtime": 60},
+    {"season_number": 0, "episode_number": 148, "name": "Christopher Eccleston Interview", "runtime": 10},
+    {"season_number": 0, "episode_number": 163, "name": "Series 2 Outtakes", "runtime": 5},
+    {"season_number": 0, "episode_number": 199, "name": "The Power of the Doctor", "runtime": 89}
+  ]
+}

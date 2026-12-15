@@ -1,4 +1,4 @@
-# Organimizer 3.1.15
+# Organimizer 3.1.16
 
 By PrimeCrew Software. Formerly **PhotoSorter** (2.x; the last PhotoSorter
 release is [v2.0.5](https://github.com/primecrew/Organimizer/releases/tag/v2.0.5)).
@@ -40,7 +40,8 @@ deleted, and the last run can be undone.
 > 3.1.13 (Quick rename: dropped files list), 3.1.14 (Movies & TV:
 > rename own folders in place; Tools › Plex artwork export) and 3.1.15
 > (Movies & TV: files are ticked after a manual TMDB match; Select all /
-> Select none) are pre-releases on `v3-organimizer`.
+> Select none) and 3.1.16 (Movies & TV: Doctor Who specials and show
+> years) are pre-releases on `v3-organimizer`.
 > OpenSubtitles stays on `feature/opensubtitles` and is not in this
 > release.
 >
@@ -154,15 +155,15 @@ deleted, and the last run can be undone.
   (no registry). PhotoSorter's `PhotoSorter.ini` is imported on first start
   and never modified.
 
-**Download (this pre-release, 3.1.15):** `Organimizer-v3.1.15-win64.zip` (portable) or
-`Organimizer-v3.1.15-setup.exe`. Official Latest remains [v3.1.12](https://github.com/primecrew/Organimizer/releases/tag/v3.1.12). (installer: Start Menu › PrimeCrew Software ›
+**Download (this pre-release, 3.1.16):** `Organimizer-v3.1.16-win64.zip` (portable) or
+`Organimizer-v3.1.16-setup.exe`. Official Latest remains [v3.1.12](https://github.com/primecrew/Organimizer/releases/tag/v3.1.12). (installer: Start Menu › PrimeCrew Software ›
 Organimizer, Add/Remove Programs "Organimizer"; it upgrades an installed
 PhotoSorter 2.x or Organimizer 3.0.0/3.0.1 and removes leftover program
 files, the old "PrimeCrew Organimizer" shortcut and a duplicate Add/Remove
 entry). Both contain README.txt, the offline user guide in `docs\`, LICENSE, COPYRIGHT and
 THIRD-PARTY-NOTICES.txt.
 
-End-user docs: `dist/v3.1.15/README.txt` (shipped as `README.txt` with a 3.1.15 build) and the packaged
+End-user docs: `dist/v3.1.16/README.txt` (shipped as `README.txt` with a 3.1.16 build) and the packaged
 HTML guide built from `docs/guide/` (shipped as `docs\index.html` next to the exe),
 together with `LICENSE`, `COPYRIGHT` and `dist/v3.1.0/THIRD-PARTY-NOTICES.txt` (generated at release; older copies are no longer kept in the tree); older versions' README.txt under `dist/v2.*` and `dist/v3.*`,
 v1 docs: `dist/README.txt`. Version history: [CHANGELOG.md](CHANGELOG.md).

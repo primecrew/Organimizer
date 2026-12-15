@@ -1014,6 +1014,24 @@ impl App {
                     for (s, data) in &results {
                         self.plex.season_cache.insert((tmdb_id, *s, language.clone()), data.clone());
                     }
+                    let specials = results
+                        .iter()
+                        .find(|(s, _)| *s == 0)
+                        .and_then(|(_, r)| r.as_ref().ok())
+                        .map(|eps| {
+                            organimizer::lookup::check_specials_with_tmdb(
+                                &mut self.plex.rows,
+                                &title,
+                                year,
+                                Some(tmdb_id),
+                                eps,
+                            )
+                            .len()
+                        })
+                        .unwrap_or(0);
+                    if specials > 0 {
+                        self.plex.plan_dirty = true;
+                    }
                     if self.s.plex.episode_titles {
                         let n = organimizer::lookup::fill_episode_titles(
                             &mut self.plex.rows,
@@ -1134,10 +1152,6 @@ impl App {
         title: String,
         year: Option<u16>,
     ) {
-        if !self.s.plex.episode_titles {
-            self.plex.plan_dirty = true;
-            return;
-        }
         let seasons = organimizer::lookup::needed_episode_seasons(&self.plex.rows, &title, year, Some(tmdb_id));
         let lang = self.s.plex.tmdb_language.clone();
         let mut ready = Vec::new();
@@ -1150,7 +1164,12 @@ impl App {
             }
         }
         if !ready.is_empty() {
-            organimizer::lookup::fill_episode_titles(&mut self.plex.rows, &title, year, Some(tmdb_id), &ready);
+            if self.s.plex.episode_titles {
+                organimizer::lookup::fill_episode_titles(&mut self.plex.rows, &title, year, Some(tmdb_id), &ready);
+            }
+            if let Some((_, Ok(eps))) = ready.iter().find(|(s, _)| *s == 0) {
+                organimizer::lookup::check_specials_with_tmdb(&mut self.plex.rows, &title, year, Some(tmdb_id), eps);
+            }
             self.plex.plan_dirty = true;
         }
         if missing.is_empty() {

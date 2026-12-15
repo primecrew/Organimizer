@@ -123,6 +123,17 @@ Turn **Episode titles** off to leave episode titles out of new names, even if th
 
 ![The Episode titles checkbox ticked on the Movies & TV tab, with proposed names that include the episode title after the season and episode number.](images/movies-tv-episode-titles.png)
 
+## Specials (3.1.16)
+
+Specials belong in `Season 00`. Organimizer also recognises:
+
+- **A file named with the show and an episode title but no SxxEyy**, for example `Doctor.Who.The.Time.Of.The.Doctor.2013...`, when other files in the same scan are episodes of that show (or you picked the show on TMDB). It becomes a special of that show instead of a movie. A film such as `Doctor Who The Movie (1996)` stays a movie.
+- **Episode 00 of a season** (`S13E00`), which means a special.
+
+Without a special number, the row is amber and says **needs a look**; no number is invented. If you pick the show on TMDB, Organimizer looks the title up in TMDB's season 0 and suggests that number, still as a suggestion to check. Numbered specials (`S00E148`) are also compared with TMDB season 0 by title, because TMDB counts minisodes and featurettes there; a difference is shown in the **Why** column and the proposed name is not changed.
+
+A file that names the show without a year (`Doctor Who S09E01 ...`) joins the show folder with the year when the other files in the scan give exactly one year (`Doctor Who (2005)`). If they give several years, the row is amber and asks you to check.
+
 ## Confidence: green, amber and red
 
 The colored mark is how sure Organimizer is:
@@ -205,5 +216,7 @@ If two files of the same language still cannot be told apart, the second uses th
 **Apply** asks you to confirm, writes an undo log into the scanned folder (or into its parent, if you ticked a rename of the starting folder itself), then applies the ticked rows. Existing files are never overwritten; a taken name gets ` (1)`. **Keep original dates** (on by default, also in Tools › Options) restores each file’s Created, Modified and Accessed times after the move; see [File dates](options.md#file-dates). Folders that are created or only renamed are not stamped.
 
 **Undo last run** moves everything back, including folder-name fixes, and restores those file dates when the option is on. It asks you to confirm first, the same way Apply does.
+
+**Moving to another drive or network share.** On the same drive, a move is instant: it only updates the drive's index. When the destination is on another drive or a network share (`\\NAS\...`), the data itself has to be written over. Organimizer then does what Explorer does: it copies each file, checks that the copy matches the original, and only then removes the original. For big video files this takes longer than a move on the same drive. If the check fails, the copy is removed, the original stays where it is, and the error is reported. **Undo last run** still works and brings such files back the same safe way.
 
 Next: [Looking up titles on TMDB](lookup.md)

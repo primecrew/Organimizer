@@ -611,6 +611,10 @@ pub fn needed_episode_seasons(rows: &[Row], title: &str, year: Option<u16>, tmdb
         .filter(|r| episode_belongs_to_show(r, title, year, tmdb_id))
         .filter_map(|r| r.analysis.season)
         .collect();
+    // 3.1.16: specials are checked against TMDB season 0 by title
+    if rows.iter().any(|r| episode_belongs_to_show(r, title, year, tmdb_id) && r.analysis.season == Some(0)) {
+        seasons.push(0);
+    }
     seasons.sort_unstable();
     seasons.dedup();
     seasons
@@ -1008,5 +1012,165 @@ mod tests {
         assert!(sub_off.ends_with("The Expanse - s02e05.en.srt") && !sub_off.contains(" - Home."), "{sub_off}");
         let parsed_off = dest(&off, "Expanse - 2x01 - Safe.mkv");
         assert!(!parsed_off.contains(" - Safe."), "{parsed_off}");
+    }
+}
+
+/// 3.1.16: specials (Season 00) checked against TMDB season 0 by title.
+///
+/// * A special without a number (a show-name + episode-title file, or
+///   `SxxE00`) gets the TMDB season 0 number when exactly one season 0
+///   episode has its title. It stays Medium ("needs a look") until the
+///   user checks it; nothing is moved before Apply.
+/// * A numbered special whose title belongs to a different TMDB season 0
+///   number gets a note in the Why column with the TMDB number. The
+///   proposed name is not changed.
+///
+/// Returns the rows that got a note or a number.
+pub fn check_specials_with_tmdb(
+    rows: &mut [Row],
+    title: &str,
+    year: Option<u16>,
+    tmdb_id: Option<u64>,
+    season0: &[Episode],
+) -> Vec<usize> {
+    let mut changed = vec![];
+    for (i, r) in rows.iter_mut().enumerate() {
+        if !episode_belongs_to_show(r, title, year, tmdb_id) || r.analysis.season != Some(0) {
+            continue;
+        }
+        let Some(et) = r.analysis.episode_title.clone().filter(|t| !t.trim().is_empty()) else { continue };
+        let key = title_key(&et);
+        if key.is_empty() {
+            continue;
+        }
+        let hits: Vec<&Episode> = season0.iter().filter(|e| title_key(&e.name) == key).collect();
+        let a = &mut r.analysis;
+        a.why.retain(|w| !w.starts_with("TMDB season 0"));
+        a.notes.retain(|n| !n.starts_with("TMDB season 0"));
+        match (a.episode, hits.len()) {
+            (None, 1) => {
+                let e = hits[0];
+                a.episode = Some(e.episode);
+                a.notes.retain(|n| !n.starts_with(plex::SPECIAL_NUMBER_NOTE));
+                a.notes.push(format!("TMDB season 0 match: s00e{:02} \"{}\" - please check", e.episode, e.name));
+                a.because(format!("TMDB season 0: \"{}\" is s00e{:02}", e.name, e.episode));
+                a.confidence = Confidence::Medium;
+                changed.push(i);
+            }
+            (None, n) => {
+                a.notes.push(if n == 0 {
+                    format!("TMDB season 0 has no episode titled \"{et}\": enter the special number")
+                } else {
+                    format!("TMDB season 0 has {n} episodes titled \"{et}\": enter the special number")
+                });
+                changed.push(i);
+            }
+            (Some(cur), 1) if hits[0].episode != cur => {
+                let e = hits[0];
+                a.notes.push(format!(
+                    "TMDB season 0 lists \"{}\" as s00e{:02}, the file name says s00e{:02}: please check",
+                    e.name, e.episode, cur
+                ));
+                changed.push(i);
+            }
+            (Some(cur), 0) => {
+                if let Some(e) = season0.iter().find(|e| e.episode == cur)
+                    && !e.name.trim().is_empty()
+                {
+                    a.notes.push(format!(
+                        "TMDB season 0 s00e{cur:02} is \"{}\", the file says \"{et}\": please check",
+                        e.name
+                    ));
+                    changed.push(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    changed
+}
+
+/// Compare episode titles loosely: letters and digits only, "Part One" =
+/// "Part 1" = "(1)".
+fn title_key(s: &str) -> String {
+    let mut t = s.to_lowercase();
+    for (a, b) in [
+        ("part one", "1"),
+        ("part two", "2"),
+        ("part three", "3"),
+        ("part 1", "1"),
+        ("part 2", "2"),
+        ("part 3", "3"),
+        ("part i)", "1)"),
+        ("part ii)", "2)"),
+    ] {
+        t = t.replace(a, b);
+    }
+    plex::norm(&t)
+}
+
+#[cfg(test)]
+mod doctor_who_tmdb_tests {
+    use crate::tmdb;
+    use super::*;
+    use std::path::PathBuf;
+
+    fn season0() -> Vec<Episode> {
+        let json = std::fs::read_to_string(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tmdb/tv_57243_season_0.json"),
+        )
+        .unwrap();
+        tmdb::parse_season(&json).unwrap()
+    }
+
+    fn scan() -> Vec<Row> {
+        let root = PathBuf::from("/lib/Specials");
+        let names = [
+            "Doctor Who (2005) - S00E05 - The Infinite Quest (480p DVD).mkv",
+            "Doctor Who (2005) - S00E148 - The Husbands of River Song.mkv",
+            "Doctor Who (2005) - S00E16 - The End of Time Part One.mkv",
+            "Doctor Who (2005) - S00E83 - The Day of the Doctor (1080p BluRay).mkv",
+            "Doctor.Who.2005.S00E163.Wild.Blue.Yonder.1080p.DSNP.WEB-DL.mkv",
+            "Doctor.Who.2005.S13E00.The.Power.Of.The.Doctor.1080p.mkv",
+            "Doctor.Who.The.Time.Of.The.Doctor.2013.1080p.BluRay.x264.mkv",
+        ];
+        plex::analyze_files_mode(&root, &names.iter().map(|n| root.join(n)).collect::<Vec<_>>(), plex::PlexMode::FullSort)
+    }
+
+    fn row<'a>(rows: &'a [Row], needle: &str) -> &'a Row {
+        rows.iter().find(|r| r.source.to_string_lossy().contains(needle)).unwrap()
+    }
+
+    #[test]
+    fn season0_fixture_matches_specials_by_title() {
+        let mut rows = scan();
+        assert!(needed_episode_seasons(&rows, "Doctor Who", Some(2005), Some(57243)).contains(&0));
+        check_specials_with_tmdb(&mut rows, "Doctor Who", Some(2005), Some(57243), &season0());
+        let t = row(&rows, "The.Time.Of.The.Doctor");
+        assert_eq!((t.analysis.season, t.analysis.episode), (Some(0), Some(84)));
+        assert!(t.analysis.confidence < Confidence::High, "suggest and preview only");
+        let p = row(&rows, "S13E00");
+        assert_eq!((p.analysis.season, p.analysis.episode), (Some(0), Some(199)));
+        // matching numbers stay quiet
+        assert!(!row(&rows, "S00E05").analysis.notes.iter().any(|n| n.starts_with("TMDB season 0")));
+        assert!(!row(&rows, "S00E83").analysis.notes.iter().any(|n| n.starts_with("TMDB season 0")));
+        // "Part One" matches TMDB "The End of Time (1)"
+        assert!(!row(&rows, "S00E16").analysis.notes.iter().any(|n| n.starts_with("TMDB season 0")), "{:?}", row(&rows, "S00E16").analysis.notes);
+    }
+
+    #[test]
+    fn season0_mismatch_is_shown_and_not_changed() {
+        let mut rows = scan();
+        check_specials_with_tmdb(&mut rows, "Doctor Who", Some(2005), Some(57243), &season0());
+        let h = row(&rows, "S00E148");
+        assert_eq!(h.analysis.episode, Some(148), "proposed number not changed silently");
+        assert!(
+            h.analysis.notes.iter().any(|n| n.contains("s00e137") && n.contains("s00e148")),
+            "{:?}",
+            h.analysis.notes
+        );
+        let w = row(&rows, "S00E163");
+        assert_eq!(w.analysis.episode, Some(163));
+        assert!(w.analysis.notes.iter().any(|n| n.contains("Series 2 Outtakes")), "{:?}", w.analysis.notes);
     }
 }

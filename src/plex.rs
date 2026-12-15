@@ -2029,6 +2029,10 @@ pub fn analyze_files_mode_opts(
             rows
         }
     };
+    for i in reconcile_show_context(&mut rows) {
+        // automatic, not a user edit: no "Edited" label, Reset keeps it
+        rows[i].detected = rows[i].analysis.clone();
+    }
     refresh_subtitle_flags(&mut rows, root, mode, pickup_subtitles);
     rows
 }
@@ -5111,5 +5115,317 @@ mod tick_tests {
             select_none(&mut rows);
             assert!(rows.iter().all(|r| !r.include));
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 3.1.16: specials and show years across one scan
+// ---------------------------------------------------------------------------
+
+/// Note prefix for a special whose number is not known yet.
+pub const SPECIAL_NUMBER_NOTE: &str = "Special without an episode number";
+
+fn file_stem_words(p: &Path) -> String {
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let (stem, _) = split_name(&name);
+    tidy(stem)
+}
+
+/// Words of a title, normalised one by one ("Doctor Who" -> [doctor, who]).
+fn norm_words(s: &str) -> Vec<String> {
+    s.split_whitespace().map(norm).filter(|w| !w.is_empty()).collect()
+}
+
+/// If `words` starts with the show's words, the rest (the episode title).
+fn strip_show_prefix(words: &[String], show: &[String]) -> Option<Vec<String>> {
+    if show.is_empty() || words.len() <= show.len() || words[..show.len()] != show[..] {
+        return None;
+    }
+    Some(words[show.len()..].to_vec())
+}
+
+fn set_special(r: &mut Row, show: &str, year: Option<u16>, episode_title: Option<String>, why: String) {
+    let a = &mut r.analysis;
+    a.kind = Kind::Episode;
+    a.title = show.to_string();
+    a.year = year;
+    a.season = Some(0);
+    a.episode = None;
+    a.episode_end = None;
+    a.edition = None;
+    if episode_title.is_some() {
+        a.episode_title = episode_title;
+    }
+    a.notes.retain(|n| !n.starts_with("no episode number"));
+    a.notes.push(format!("{SPECIAL_NUMBER_NOTE}: needs a look (TMDB season 0 can match it by title)"));
+    a.confidence = Confidence::Medium;
+    a.because(why);
+}
+
+/// Rows of one scan that belong together: bring specials and yearless show
+/// names in line with the show the other files identify.
+///
+/// * A movie whose name starts with a show name found in the same scan,
+///   followed by more words (an episode title), becomes a special
+///   (Season 00) with an unknown number and a "needs a look" note.
+/// * An episode written `SxxE00` is a special: Season 00, number unknown.
+/// * A show named without a year joins the show of the same name when the
+///   other files (or a TMDB pick) give exactly one year; with several
+///   different years it is flagged instead.
+///
+/// Returns the changed rows. Subtitles follow their video.
+pub fn reconcile_show_context(rows: &mut [Row]) -> Vec<usize> {
+    let mut changed = Vec::new();
+    // shows known from episode rows: name -> years seen
+    let mut shows: Vec<(String, Vec<String>, Vec<u16>)> = Vec::new();
+    for r in rows.iter().filter(|r| r.subtitle_of.is_none() && r.analysis.kind == Kind::Episode) {
+        let t = r.analysis.title.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let n = norm(t);
+        let idx = match shows.iter().position(|(k, _, _)| *k == n) {
+            Some(i) => i,
+            None => {
+                shows.push((n, norm_words(t), vec![]));
+                shows.len() - 1
+            }
+        };
+        if let Some(y) = r.analysis.year
+            && !shows[idx].2.contains(&y)
+        {
+            shows[idx].2.push(y);
+        }
+    }
+    // longest show names first, so "Doctor Who Confidential" wins over "Doctor Who"
+    let mut order: Vec<usize> = (0..shows.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(shows[i].1.len()));
+
+    for i in 0..rows.len() {
+        if rows[i].subtitle_of.is_some() {
+            continue;
+        }
+        let a = rows[i].analysis.clone();
+        match a.kind {
+            Kind::Movie => {
+                let stem = file_stem_words(&rows[i].source);
+                let cut = earliest_junk(&stem, 1, false).unwrap_or(stem.len());
+                let words = norm_words(&stem[..cut]);
+                let hit = order.iter().copied().find(|&k| strip_show_prefix(&words, &shows[k].1).is_some());
+                let Some(k) = hit else { continue };
+                let rest = strip_show_prefix(&words, &shows[k].1).unwrap_or_default();
+                // "Doctor Who The Movie" is a film, not a special
+                let rest: Vec<String> =
+                    rest.into_iter().filter(|w| !(w.len() == 4 && w.chars().all(|c| c.is_ascii_digit()))).collect();
+                if rest.is_empty()
+                    || rest == ["movie"]
+                    || rest == ["the", "movie"]
+                    || rest == ["film"]
+                    || rest == ["the", "film"]
+                {
+                    continue;
+                }
+                let years = &shows[k].2;
+                let year = if years.len() == 1 { Some(years[0]) } else { None };
+                let show = rows
+                    .iter()
+                    .find(|r| r.analysis.kind == Kind::Episode && norm(&r.analysis.title) == shows[k].0)
+                    .map(|r| r.analysis.title.clone())
+                    .unwrap_or_default();
+                let et = a.title.clone();
+                // episode title: the movie title without the show name, if it starts with it
+                let et_words: Vec<String> = et.split_whitespace().map(str::to_string).collect();
+                let et_norm: Vec<String> = et_words.iter().map(|w| norm(w)).filter(|w| !w.is_empty()).collect();
+                let title_rest = if et_norm.len() == et_words.len() {
+                    strip_show_prefix(&et_norm, &shows[k].1).map(|rest| {
+                        let skip = et_words.len() - rest.len();
+                        et_words[skip..].join(" ")
+                    })
+                } else {
+                    None
+                };
+                let et = title_rest.filter(|s| !s.is_empty()).or(Some(et));
+                set_special(
+                    &mut rows[i],
+                    &show,
+                    year,
+                    et.clone(),
+                    format!(
+                        "starts with the show name \"{show}\" found in this scan, followed by \"{}\": a TV special, not a movie",
+                        et.unwrap_or_default()
+                    ),
+                );
+                changed.push(i);
+            }
+            Kind::Episode if a.episode == Some(0) && a.season != Some(0) => {
+                let r = &mut rows[i];
+                let old = a.season.unwrap_or(0);
+                r.analysis.season = Some(0);
+                r.analysis.episode = None;
+                r.analysis.notes.push(format!(
+                    "{SPECIAL_NUMBER_NOTE}: the name says S{old:02}E00, which means a special; needs a look"
+                ));
+                r.analysis.confidence = r.analysis.confidence.min(Confidence::Medium);
+                r.analysis.because(format!("episode 00 in season {old:02} -> special, Season 00"));
+                changed.push(i);
+            }
+            _ => {}
+        }
+    }
+
+    // yearless show names
+    #[allow(clippy::needless_range_loop)]
+    for i in 0..rows.len() {
+        let a = &rows[i].analysis;
+        if rows[i].subtitle_of.is_some() || a.kind != Kind::Episode || a.year.is_some() || a.title.trim().is_empty() {
+            continue;
+        }
+        let n = norm(&a.title);
+        let Some((_, _, years)) = shows.iter().find(|(k, _, _)| *k == n) else { continue };
+        if years.len() == 1 {
+            let y = years[0];
+            let r = &mut rows[i];
+            r.analysis.year = Some(y);
+            r.analysis.because(format!("no year in the name: other files in this scan show \"{}\" ({y})", r.analysis.title));
+            changed.push(i);
+        } else if years.len() > 1 {
+            let mut ys = years.clone();
+            ys.sort_unstable();
+            let list = ys.iter().map(|y| y.to_string()).collect::<Vec<_>>().join(", ");
+            let r = &mut rows[i];
+            let note = format!("Show year unclear ({list} in this scan): please check");
+            if !r.analysis.notes.contains(&note) {
+                r.analysis.notes.push(note);
+            }
+            r.analysis.confidence = r.analysis.confidence.min(Confidence::Medium);
+            changed.push(i);
+        }
+    }
+
+    // subtitles follow their video
+    for j in 0..rows.len() {
+        if let Some(v) = rows[j].subtitle_of
+            && changed.contains(&v)
+        {
+            let va = rows[v].analysis.clone();
+            rows[j].analysis = va;
+        }
+    }
+    changed
+}
+
+
+#[cfg(test)]
+mod doctor_who_specials_tests {
+    use super::*;
+
+    /// The user's Doctor Who (2005) specials folder (names as in the report).
+    pub(crate) const DW: [&str; 13] = [
+        "Doctor Who (2005) - S00E05 - The Infinite Quest (480p DVD).mkv",
+        "Doctor Who (2005) - S00E09 - The Next Doctor 1080p BluRay.mkv",
+        "Doctor Who (2005) - S00E13 - Planet of the Dead (1080p BluRay).mkv",
+        "Doctor Who (2005) - S00E14 - The Waters of Mars (1080p BluRay).mkv",
+        "Doctor Who (2005) - S00E148 - The Husbands of River Song.mkv",
+        "Doctor Who (2005) - S00E15 - Dreamland 480p DVD x264.mkv",
+        "Doctor Who (2005) - S00E16 - The End of Time Part One.mkv",
+        "Doctor Who (2005) - S00E17 - The End of Time Part Two.mkv",
+        "Doctor Who (2005) - S00E83 - The Day of the Doctor (1080p BluRay).mkv",
+        "Doctor Who S09E01 The Magicians Apprentice 720p HDTV.mkv",
+        "Doctor.Who.2005.S00E163.Wild.Blue.Yonder.1080p.DSNP.WEB-DL.mkv",
+        "Doctor.Who.2005.S13E00.The.Power.Of.The.Doctor.1080p.mkv",
+        "Doctor.Who.The.Time.Of.The.Doctor.2013.1080p.BluRay.x264.mkv",
+    ];
+
+    fn rows_for(root: &Path, names: &[&str]) -> Vec<Row> {
+        analyze_files_mode(root, &names.iter().map(|n| root.join(n)).collect::<Vec<_>>(), PlexMode::FullSort)
+    }
+
+    fn row<'a>(rows: &'a [Row], needle: &str) -> &'a Row {
+        rows.iter().find(|r| r.source.to_string_lossy().contains(needle)).unwrap_or_else(|| panic!("{needle}"))
+    }
+
+    fn dest_of(root: &Path, rows: &[Row], needle: &str) -> String {
+        let plan = build_plan(root, rows, &Destination::default());
+        let i = rows.iter().position(|r| r.source.to_string_lossy().contains(needle)).unwrap();
+        plan.items[i].dest_path.strip_prefix(root).map(|p| p.display().to_string()).unwrap_or_default()
+    }
+
+    #[test]
+    fn show_name_plus_episode_title_becomes_a_special_not_a_movie() {
+        let root = PathBuf::from("/lib/Specials");
+        let rows = rows_for(&root, &DW);
+        let r = row(&rows, "The.Time.Of.The.Doctor");
+        assert_eq!(r.analysis.kind, Kind::Episode);
+        assert_eq!(r.analysis.title, "Doctor Who");
+        assert_eq!(r.analysis.year, Some(2005));
+        assert_eq!(r.analysis.season, Some(0));
+        assert_eq!(r.analysis.episode, None, "never invent a number");
+        assert_eq!(r.analysis.episode_title.as_deref(), Some("The Time Of The Doctor"));
+        assert!(r.analysis.confidence < Confidence::High);
+        assert!(r.analysis.notes.iter().any(|n| n.starts_with(SPECIAL_NUMBER_NOTE)), "{:?}", r.analysis.notes);
+        assert!(!r.include, "needs a look: starts unticked");
+    }
+
+    #[test]
+    fn genuine_movies_stay_movies() {
+        let root = PathBuf::from("/lib/Movies");
+        // no show in the scan
+        let rows = rows_for(&root, &["Doctor.Who.The.Time.Of.The.Doctor.2013.1080p.BluRay.x264.mkv", "Alien.1979.1080p.mkv"]);
+        assert!(rows.iter().all(|r| r.analysis.kind == Kind::Movie));
+        // the 1996 TV movie next to the show
+        let rows = rows_for(
+            &root,
+            &["Doctor Who (2005) - S01E01 - Rose.mkv", "Doctor Who The Movie (1996).mkv", "Doctor.Who.1996.1080p.BluRay.mkv"],
+        );
+        assert_eq!(row(&rows, "The Movie").analysis.kind, Kind::Movie);
+        assert_eq!(row(&rows, "Doctor.Who.1996").analysis.kind, Kind::Movie);
+        // an unrelated movie next to the show
+        let rows = rows_for(&root, &["Doctor Who (2005) - S01E01 - Rose.mkv", "Doctor Strange (2016).mkv"]);
+        assert_eq!(row(&rows, "Strange").analysis.kind, Kind::Movie);
+    }
+
+    #[test]
+    fn yearless_show_joins_the_show_year_of_the_scan() {
+        let root = PathBuf::from("/lib/Specials");
+        let rows = rows_for(&root, &DW);
+        let r = row(&rows, "S09E01");
+        assert_eq!(r.analysis.year, Some(2005));
+        assert_eq!((r.analysis.season, r.analysis.episode), (Some(9), Some(1)));
+        assert_eq!(
+            dest_of(&root, &rows, "S09E01"),
+            "Doctor Who (2005)/Season 09/Doctor Who (2005) - s09e01 - The Magicians Apprentice.mkv"
+        );
+    }
+
+    #[test]
+    fn yearless_show_alone_stays_yearless_and_ambiguous_years_are_flagged() {
+        let root = PathBuf::from("/lib");
+        let rows = rows_for(&root, &["Doctor Who S09E01 The Magicians Apprentice 720p HDTV.mkv"]);
+        assert_eq!(row(&rows, "S09E01").analysis.year, None);
+        let rows = rows_for(
+            &root,
+            &[
+                "Doctor Who (2005) - S01E01 - Rose.mkv",
+                "Doctor Who (1963) - S01E01 - An Unearthly Child.mkv",
+                "Doctor Who S09E01 The Magicians Apprentice 720p HDTV.mkv",
+            ],
+        );
+        let r = row(&rows, "S09E01");
+        assert_eq!(r.analysis.year, None, "two candidate years: do not guess");
+        assert!(r.analysis.notes.iter().any(|n| n.starts_with("Show year unclear (1963, 2005")), "{:?}", r.analysis.notes);
+        assert!(r.analysis.confidence < Confidence::High);
+    }
+
+    #[test]
+    fn episode_zero_is_a_special_without_an_invented_number() {
+        let root = PathBuf::from("/lib/Specials");
+        let rows = rows_for(&root, &DW);
+        let r = row(&rows, "S13E00");
+        assert_eq!(r.analysis.kind, Kind::Episode);
+        assert_eq!(r.analysis.season, Some(0));
+        assert_eq!(r.analysis.episode, None);
+        assert!(r.analysis.notes.iter().any(|n| n.contains("S13E00")), "{:?}", r.analysis.notes);
+        assert!(!r.include);
+        // a normal episode 00? S00E00 stays as it is
     }
 }

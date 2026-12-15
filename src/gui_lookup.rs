@@ -778,7 +778,13 @@ impl App {
         });
         if ok {
             if let Some(Ok(set)) = &m.set {
-                let changed = lookup::apply(&mut self.plex.rows, set, self.s.plex.tmdb_id_tag);
+                let mut changed = lookup::apply(&mut self.plex.rows, set, self.s.plex.tmdb_id_tag);
+                // 3.1.16: specials / yearless show names follow the picked show
+                for i in plex::reconcile_show_context(&mut self.plex.rows) {
+                    if !changed.contains(&i) {
+                        changed.push(i);
+                    }
+                }
                 self.plex.plan_dirty = true;
                 // 3.1.15: the user picked this TMDB match, so start with the
                 // matched files ticked (only those that would change; a file

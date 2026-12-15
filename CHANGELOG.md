@@ -4,6 +4,25 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.1.16 – Movies & TV: specials without SxxEyy, SxxE00, show years; help note on moves to another drive (branch `v3-organimizer`, pre-release)
+- **Show name + episode title, no SxxEyy** (for example
+  `Doctor.Who.The.Time.Of.The.Doctor.2013.1080p.BluRay...`): when other files
+  in the scan are episodes of that show, or the show was picked on TMDB, the
+  file becomes a special of that show (Season 00) instead of a movie. Films
+  such as `Doctor Who The Movie (1996)` and `Doctor.Who.1996...` stay movies.
+- **`SxxE00`** (for example `Doctor.Who.2005.S13E00.The.Power.Of.The.Doctor`)
+  is a special: Season 00. No number is invented; the row is amber ("needs a
+  look") and starts unticked.
+- **TMDB season 0 by title:** after the show is picked on TMDB, specials
+  without a number get the TMDB season 0 number as a suggestion (still
+  amber). Numbered specials are compared with TMDB season 0 by title, and a
+  difference is shown in Why; the proposed name is not changed.
+- **Show without a year** (`Doctor Who S09E01 The Magicians Apprentice...`)
+  joins the show year used by the other files in the scan
+  (`Doctor Who (2005)`). If the scan has several years for that show, the row
+  is amber and asks you to check.
+- **Help / guide:** note on moves to another drive or network share.
+
 ## 3.1.15 – Movies & TV: files ticked after a manual TMDB match; Select all / Select none (branch `v3-organimizer`, pre-release)
 - **Movies & TV: a manual TMDB match now ticks the files it names.**
   When you picked the right title with **Look up** (a movie, a TV season,
