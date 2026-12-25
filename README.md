@@ -3,9 +3,11 @@
 By PrimeCrew Software. Formerly **PhotoSorter** (2.x; the last PhotoSorter
 release is [v2.0.5](https://github.com/primecrew/Organimizer/releases/tag/v2.0.5)).
 
-Organimizer is a Windows 10/11 desktop app (Rust + eframe/egui). It ships as a
-portable zip (one exe you can run from any folder) and an optional installer,
-with four tabs:
+Organimizer is a free, open-source Windows 10/11 **batch file renamer**,
+**photo organizer**, and **Plex / Jellyfin / Emby / Kodi media organizer**
+(Rust + eframe/egui), with Steam screenshot renaming, subtitle matching, and
+exact duplicate finding. It ships as a portable zip (one exe you can run from
+any folder) and an optional installer, with four tabs:
 
 - **Organize** – renames files with an ordered, ReNamer Pro-style rule list
   and then, optionally, moves them into date folders such as `March 2024`
