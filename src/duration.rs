@@ -77,6 +77,43 @@ fn find_box<R: Read + Seek>(r: &mut R, end: u64, want: &[u8; 4]) -> Option<(u64,
     None
 }
 
+/// Creation date from an MP4 / MOV / M4V / 3GP `moov/mvhd` header, if present
+/// and plausible (`MIN_YEAR..=max_year()`). Other formats return `None`.
+pub fn mp4_creation_date(path: &Path) -> Option<chrono::NaiveDate> {
+    let ext = path.extension()?.to_string_lossy().to_ascii_lowercase();
+    if !matches!(ext.as_str(), "mp4" | "m4v" | "mov" | "3gp" | "3g2") {
+        return None;
+    }
+    let f = File::open(path).ok()?;
+    let mut r = BufReader::with_capacity(16 * 1024, f);
+    mp4_creation_date_reader(&mut r)
+}
+
+/// Seconds between 1904-01-01 00:00:00 UTC (MP4/QuickTime epoch) and 1970-01-01 00:00:00 UTC.
+const MP4_EPOCH_OFFSET: i64 = 2_082_844_800;
+
+fn mp4_creation_date_reader<R: Read + Seek>(r: &mut R) -> Option<chrono::NaiveDate> {
+    use chrono::{Datelike, TimeZone};
+    let end = r.seek(SeekFrom::End(0)).ok()?;
+    r.seek(SeekFrom::Start(0)).ok()?;
+    let (moov, moov_end) = find_box(r, end, b"moov")?;
+    r.seek(SeekFrom::Start(moov)).ok()?;
+    let (mvhd, _) = find_box(r, moov_end, b"mvhd")?;
+    r.seek(SeekFrom::Start(mvhd)).ok()?;
+    let vf = read_u32(r)?;
+    let raw: u64 = if vf >> 24 == 1 { read_u64(r)? } else { read_u32(r)? as u64 };
+    if raw == 0 {
+        return None;
+    }
+    let unix_secs = i64::try_from(raw).ok()?.checked_sub(MP4_EPOCH_OFFSET)?;
+    let dt = chrono::Local.timestamp_opt(unix_secs, 0).single()?;
+    let date = dt.date_naive();
+    if date.year() < crate::MIN_YEAR || date.year() > crate::max_year() {
+        return None;
+    }
+    Some(date)
+}
+
 fn mp4_duration<R: Read + Seek>(r: &mut R) -> Option<u64> {
     let end = r.seek(SeekFrom::End(0)).ok()?;
     r.seek(SeekFrom::Start(0)).ok()?;
@@ -262,6 +299,32 @@ mod tests {
         let end: Vec<u8> = [ftyp, mdat, moov].concat();
         assert_eq!(mp4_duration(&mut Cursor::new(start)), Some(7022));
         assert_eq!(mp4_duration(&mut Cursor::new(end)), Some(7022));
+    }
+
+    #[test]
+    fn mp4_creation_time_v0_and_v1() {
+        use chrono::TimeZone;
+        let ts = chrono::Utc.with_ymd_and_hms(2023, 4, 16, 12, 0, 0).unwrap().timestamp();
+        let mac_ts = (ts + MP4_EPOCH_OFFSET) as u64;
+        // version 0 (u32)
+        let mut p0 = vec![0, 0, 0, 0];
+        p0.extend_from_slice(&(mac_ts as u32).to_be_bytes());
+        p0.extend_from_slice(&[0; 92]);
+        let d0 = mp4_box(b"moov", &mp4_box(b"mvhd", &p0));
+        let got0 = mp4_creation_date_reader(&mut Cursor::new(d0)).unwrap();
+        assert_eq!(got0.to_string(), "2023-04-16");
+        // version 1 (u64)
+        let mut p1 = vec![1, 0, 0, 0];
+        p1.extend_from_slice(&mac_ts.to_be_bytes());
+        p1.extend_from_slice(&[0; 96]);
+        let d1 = mp4_box(b"moov", &mp4_box(b"mvhd", &p1));
+        let got1 = mp4_creation_date_reader(&mut Cursor::new(d1)).unwrap();
+        assert_eq!(got1.to_string(), "2023-04-16");
+        // zero creation_time -> None
+        let mut pz = vec![0, 0, 0, 0];
+        pz.extend_from_slice(&[0; 96]);
+        let dz = mp4_box(b"moov", &mp4_box(b"mvhd", &pz));
+        assert_eq!(mp4_creation_date_reader(&mut Cursor::new(dz)), None);
     }
 
     #[test]

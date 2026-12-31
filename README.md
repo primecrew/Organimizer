@@ -1,4 +1,4 @@
-# Organimizer 3.1.17
+# Organimizer 3.2.0
 
 By PrimeCrew Software. Formerly **PhotoSorter** (2.x; the last PhotoSorter
 release is [v2.0.5](https://github.com/primecrew/Organimizer/releases/tag/v2.0.5)).
@@ -7,7 +7,7 @@ Organimizer is a free, open-source Windows 10/11 **batch file renamer**,
 **photo organizer**, and **Plex / Jellyfin / Emby / Kodi media organizer**
 (Rust + eframe/egui), with Steam screenshot renaming, subtitle matching, and
 exact duplicate finding. It ships as a portable zip (one exe you can run from
-any folder) and an optional installer, with four tabs:
+any folder) and an optional installer, with five tabs:
 
 - **Organize** – renames files with an ordered, ReNamer Pro-style rule list
   and then, optionally, moves them into date folders such as `March 2024`
@@ -22,6 +22,7 @@ any folder) and an optional installer, with four tabs:
   **Rename own folders in place** (3.1.14, on by default) renames a folder
   that already holds one movie or show (`Some.Movie.2010.1080p.BluRay\`)
   to `Some Movie (2010)\` instead of nesting a new folder inside it.
+- **Private Library** (3.2.0) – wizard for turning your own videos (game captures, phone clips, family events) into a Plex/Jellyfin-friendly TV show (`<Show>\Season YYYY\<Show> - SYYYYEnn - YYYY-MM-DD Title.ext`). Reads dates from filenames first, then MP4/MOV metadata, then file modified time; cleans titles; lets you edit dates and titles in a review grid while keeping the `<Show> - SYYYYEnn - YYYY-MM-DD ` prefix locked; re-sorts and renumbers automatically when you edit a date; skips rows with warnings; and keeps power-user extras (saved name aliases, `poster.jpg` copy, configurable empty-title fallback, and exact-duplicate flagging) behind a collapsed **Advanced** section.
 - **Game Screenshots** (3.1.1) – finds Steam screenshot names
   (`270880_20261121133319_1.png`), looks up the game on Steam's public store
   listing (no API key; results cached in `steam-games.json` beside the INI),
@@ -43,8 +44,8 @@ deleted, and the last run can be undone.
 > rename own folders in place; Tools › Plex artwork export) and 3.1.15
 > (Movies & TV: files are ticked after a manual TMDB match; Select all /
 > Select none), 3.1.16 (Movies & TV: Doctor Who specials and show
-> years) and 3.1.17 (Movies & TV: Select all / none fixes, TV episode
-> assignment for DVD rips, Auto / TV shows / Movies) are pre-releases on `v3-organimizer`.
+> years) 3.1.17 (Movies & TV: Select all / none fixes, TV episode
+> assignment for DVD rips, Auto / TV shows / Movies) and **3.2.0** (new **Private Library** wizard tab for personal videos) are pre-releases on `v3-organimizer`.
 > OpenSubtitles stays on `feature/opensubtitles` and is not in this
 > release.
 >

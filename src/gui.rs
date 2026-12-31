@@ -24,6 +24,8 @@ mod games;
 mod lookup_ui;
 #[path = "gui_quick.rs"]
 mod quick;
+#[path = "gui_private.rs"]
+mod private_ui;
 #[path = "gui_find_dups.rs"]
 mod find_dups;
 #[path = "gui_plex_art.rs"]
@@ -348,6 +350,7 @@ pub struct App {
     plex: v3::PlexState,
     games: games::GameState,
     quick: quick::QuickState,
+    private: private_ui::PrivateState,
     find_dups: find_dups::FindDupState,
     plex_art: plex_art_ui::PlexArtState,
     lookup: lookup_ui::LookupState,
@@ -444,11 +447,13 @@ impl App {
                 "plex" => Mode::Plex,
                 "games" => Mode::Games,
                 "quick" => Mode::Quick,
+                "private" => Mode::Private,
                 _ => Mode::Organize,
             },
             plex: v3::PlexState::default(),
             games: games::GameState::default(),
             quick: quick::QuickState::default(),
+            private: private_ui::PrivateState::default(),
             find_dups: find_dups::FindDupState::default(),
             plex_art: plex_art_ui::PlexArtState::default(),
             lookup: lookup_ui::LookupState::default(),
@@ -657,6 +662,7 @@ impl App {
             Mode::Plex => return self.plex_undo_log(),
             Mode::Games => return self.games_undo_log(),
             Mode::Quick => return self.quick_undo_log(),
+            Mode::Private => return self.private_undo_log(),
             Mode::Organize => {}
         }
         let key = self.s.folder_trimmed().to_string();
@@ -1675,6 +1681,7 @@ impl eframe::App for App {
         self.plex_poll();
         self.games_poll(&ctx);
         self.quick_poll(&ctx);
+        self.private_poll(&ctx);
         self.find_dups_poll(&ctx);
         self.plex_art_poll();
         self.lookup_poll(&ctx);
@@ -1685,7 +1692,7 @@ impl eframe::App for App {
         if self.mode == Mode::Quick {
             self.quick_drive_preview(&ctx);
         }
-        if self.busy() || self.plex.busy() || self.games.busy() || self.quick.busy() || self.update_rx.is_some() {
+        if self.busy() || self.plex.busy() || self.games.busy() || self.quick.busy() || self.private.busy() || self.update_rx.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
 
@@ -1703,6 +1710,7 @@ impl eframe::App for App {
                 // into the "Dropped files" list.
                 Mode::Quick => self.quick_add_dropped(&dropped),
                 Mode::Plex => self.plex_set_source(p),
+                Mode::Private => self.private_add_dropped(&dropped, &ctx),
                 Mode::Games => self.games_set_source(p),
             }
         }
@@ -1721,6 +1729,7 @@ impl eframe::App for App {
             }
             Mode::Quick => self.quick_ui(ui, &ctx),
             Mode::Plex => self.plex_ui(ui, &ctx),
+            Mode::Private => self.private_ui(ui, &ctx),
             Mode::Games => self.games_ui(ui, &ctx),
         }
 
@@ -1749,6 +1758,7 @@ impl eframe::App for App {
         self.plex_dialogs(&ctx);
         self.games_dialogs(&ctx);
         self.quick_dialogs(&ctx);
+        self.private_dialogs(&ctx);
         self.find_dups_window(&ctx);
         self.plex_art_window(&ctx);
         self.lookup_windows(&ctx);
@@ -1833,6 +1843,7 @@ impl App {
             || self.plex.moving()
             || self.games.moving()
             || self.quick.moving()
+            || self.private.moving()
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
@@ -2030,6 +2041,14 @@ impl App {
                         self.open_guide_page("movies-and-tv");
                     }
                     if ui
+                        .button("Private Library…")
+                        .on_hover_text("Opens the user guide at the Private Library chapter (personal videos, wizard, Plex & Jellyfin setup tip)")
+                        .clicked()
+                    {
+                        ui.close();
+                        self.open_guide_page("private-library");
+                    }
+                    if ui
                         .button("Game Screenshots…")
                         .on_hover_text("Opens the user guide at the Game Screenshots chapter (Steam names, folders, cache)")
                         .clicked()
@@ -2092,6 +2111,10 @@ impl App {
                 self.quick_browse();
                 return;
             }
+            Mode::Private => {
+                self.private_browse(None);
+                return;
+            }
             Mode::Organize => {}
         }
         let mut dlg = rfd::FileDialog::new().set_title("Choose a folder with photos / videos");
@@ -2112,6 +2135,7 @@ impl App {
                 }
                 Mode::Games => self.games_request_undo(p, l.moves.len(), l.started),
                 Mode::Quick => self.quick_request_undo(p, l.moves.len(), l.started),
+                Mode::Private => self.private_request_undo(p, l.moves.len(), l.started),
                 Mode::Organize => {
                     self.confirm = Some(Confirm::Undo { moves: l.moves.len(), started: l.started, log: p })
                 }
@@ -2319,6 +2343,7 @@ impl App {
                 let plex = self.mode == Mode::Plex && self.plex.busy();
                 let games = self.mode == Mode::Games && self.games.busy();
                 let quick = self.mode == Mode::Quick && self.quick.busy();
+                let priv_busy = self.mode == Mode::Private && self.private.busy();
                 if plex {
                     ui.add(egui::Spinner::new());
                     let (t, f) = &self.plex.progress;
@@ -2337,6 +2362,12 @@ impl App {
                     let (t, f) = &self.quick.progress;
                     ui.add(egui::ProgressBar::new(*f).desired_width(220.0).show_percentage().animate(true));
                     let msg = if t.is_empty() { self.quick.status.as_str() } else { t.as_str() };
+                    ui.add(egui::Label::new(msg).truncate());
+                } else if priv_busy {
+                    ui.add(egui::Spinner::new());
+                    let (t, f) = &self.private.progress;
+                    ui.add(egui::ProgressBar::new(*f).desired_width(220.0).show_percentage().animate(true));
+                    let msg = if t.is_empty() { self.private.status.as_str() } else { t.as_str() };
                     ui.add(egui::Label::new(msg).truncate());
                 } else if self.busy() && self.mode == Mode::Organize {
                     ui.add(egui::Spinner::new());
@@ -2545,6 +2576,11 @@ impl App {
                         "Analyze movies and TV episodes and name them the way Plex, Jellyfin, Emby and Kodi expect",
                     ),
                     (
+                        Mode::Private,
+                        about::PRIVATE_LIBRARY_TAB,
+                        "Turn personal videos (game captures, phone clips, family events) into a Plex/Jellyfin TV show",
+                    ),
+                    (
                         Mode::Games,
                         about::GAME_SCREENSHOTS_TAB,
                         "Rename Steam screenshots with the game name, date and a per-game number",
@@ -2560,6 +2596,7 @@ impl App {
                             Mode::Plex => "plex".into(),
                             Mode::Games => "games".into(),
                             Mode::Quick => "quick".into(),
+                            Mode::Private => "private".into(),
                             Mode::Organize => "organize".into(),
                         };
                         self.status = match m {
@@ -2584,6 +2621,13 @@ impl App {
                                 )
                             }
                             Mode::Quick => self.quick.status.clone(),
+                            Mode::Private if self.private.status.is_empty() => {
+                                format!(
+                                    "{}: pick a folder with your personal videos and click Scan videos.",
+                                    about::PRIVATE_LIBRARY_TAB
+                                )
+                            }
+                            Mode::Private => self.private.status.clone(),
                             Mode::Organize => {
                                 "Organize: the preview updates live; nothing changes until you click Apply.".into()
                             }

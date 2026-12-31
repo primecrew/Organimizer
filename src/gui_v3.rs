@@ -15,6 +15,7 @@ pub(super) enum Mode {
     Organize,
     Quick,
     Plex,
+    Private,
     Games,
 }
 
@@ -282,6 +283,7 @@ impl App {
                 push_recent(&mut self.s.plex.recent, &self.s.plex.source);
                 self.plex.status = format!("Selected {} - click Scan.", p.display());
             }
+            Mode::Private => self.private_set_source(&p, None),
             Mode::Games => self.games_set_source(&p),
         }
     }
@@ -293,6 +295,7 @@ impl App {
                 Mode::Organize => self.s.folder_trimmed().to_string(),
                 Mode::Quick => self.s.quick.source_trimmed().to_string(),
                 Mode::Plex => self.s.plex.source.trim().to_string(),
+                Mode::Private => self.s.private.source.trim().to_string(),
                 Mode::Games => self.s.games.source.trim().to_string(),
             };
             let is_fav = self.s.favorites.contains(&cur);

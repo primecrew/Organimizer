@@ -45,6 +45,7 @@ pub mod ops;
 pub mod plan;
 pub mod plex;
 pub mod plex_art;
+pub mod private_lib;
 pub mod quick_rename;
 pub mod rename;
 pub mod scan;

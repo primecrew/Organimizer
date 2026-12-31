@@ -4,6 +4,15 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.2.0 – Private Library wizard tab for personal videos (branch `v3-organimizer`, pre-release)
+- **New Private Library tab**: turns personal videos (game captures, phone clips, family events) into a Plex/Jellyfin-friendly TV-style show (`<Show>\Season YYYY\<Show> - SYYYYEnn - YYYY-MM-DD Title.ext`), numbered in date order within each year (ties keep a stable order by original filename).
+- **Multi-folder source & Show name**: pick a main folder and optionally merge additional folders into the same show; Show name defaults to the folder name and is editable. Only video files are touched; other files are ignored.
+- **Smart date & title suggestions**: extracts dates from filenames first (`YYYYMMDD`, `YYYY-MM-DD`, `YYYY-M-D`, `YYYY_MM_DD`, `YYYY.MM.DD`), then MP4/MOV `mvhd` creation time, then file modified time, showing the date source per row. Cleans titles by stripping the show name, date, separators, and trailing junk punctuation, tidying capitalization while preserving acronyms/CamelCase, and using a configurable fallback word (default `Episode`) when empty.
+- **Editable review grid with locked prefix**: each row shows the original filename, date source, editable date (editing a date re-sorts and renumbers episodes automatically), read-only locked prefix (`<Show> - SYYYYEnn - YYYY-MM-DD `), editable title, live final-path preview, warnings for illegal Windows characters / invalid dates / duplicate final names / existing-file collisions, and a per-row **Reset** button. Rows with warnings are skipped on Apply.
+- **Collapsed Advanced section**: configurable empty-title fallback, whole-word case-insensitive name aliases saved in `Organimizer.ini` (`[PrivateLibrary]`), optional `poster.jpg` copy into the show folder (never overwrites unless **Replace existing poster.jpg** is ticked), and exact-duplicate flagging (same size + SHA-256; flag only, never deletes).
+- **Apply & Undo**: reuses Organimizer's standard non-overwriting Apply and Undo log.
+- **Help & guide**: added **Help › Private Library…** and `docs/guide/private-library.md`, including a Plex & Jellyfin setup tip (**Plex Series Scanner** + **Personal Media Shows** agent + `poster.jpg`).
+
 ## 3.1.17 – Movies & TV: Select all / Select none fixes, TV episode assignment for DVD rips, Auto / TV shows / Movies (branch `v3-organimizer`, pre-release)
 - **Select none** and the tick box in the table header now untick every
   file, including a file you ticked by hand that would not change (for

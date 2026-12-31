@@ -22,6 +22,7 @@ use crate::favorites::Favorites;
 use crate::filename_date::DateOrder;
 use crate::filetypes::TypeGroup;
 use crate::game_template::{DEFAULT_FILENAME_TEMPLATE, DEFAULT_FOLDER_TEMPLATE};
+use crate::private_lib::PrivateSettings;
 use crate::quick_rename::{CounterMode, QuickSettings};
 use crate::rename::RuleSpec;
 use crate::scan::DEFAULT_EXTENSIONS;
@@ -288,11 +289,13 @@ pub struct Settings {
     pub games: GameSettings,
     /// Quick rename tab (`[QuickRename]`, 3.1.3+).
     pub quick: QuickSettings,
+    /// Private Library tab (`[PrivateLibrary]`, 3.2.0+).
+    pub private: PrivateSettings,
     /// Tools › Find duplicates (`[FindDuplicates]`, 3.1.9).
     pub find_dups: FindDupSettings,
     /// Tools › Plex artwork export (`[PlexArtwork]`, 3.1.14).
     pub plex_art: PlexArtSettings,
-    /// Last top-level tab: "organize", "plex", "games" or "quick".
+    /// Last top-level tab: "organize", "plex", "games", "quick" or "private".
     pub mode: String,
     /// 3.0.6: last folders used on the Organize tab, most recent first
     /// (max 4). The source box itself starts blank on every launch.
@@ -334,6 +337,7 @@ impl Default for Settings {
             plex: PlexSettings::default(),
             games: GameSettings::default(),
             quick: QuickSettings::default(),
+            private: PrivateSettings::default(),
             find_dups: FindDupSettings::default(),
             plex_art: PlexArtSettings::default(),
             mode: "organize".into(),
@@ -792,6 +796,31 @@ impl Settings {
             q.fallback = v;
         }
         q.recent = recent_from(d.get("quickrename"));
+        let prget = |k: &str| get("privatelibrary", k);
+        let pr = &mut s.private;
+        if let Some(v) = prget("source") {
+            pr.source = v.to_string();
+        }
+        if let Some(v) = prget("include_subfolders").and_then(parse_bool) {
+            pr.include_subfolders = v;
+        }
+        if let Some(v) = prget("fallback_title").filter(|v| !v.trim().is_empty()) {
+            pr.fallback_title = v.trim().to_string();
+        }
+        if let Some(v) = prget("flag_duplicates").and_then(parse_bool) {
+            pr.flag_duplicates = v;
+        }
+        for i in 1..=64 {
+            if let Some(v) = prget(&format!("alias{i}"))
+                && let Some((from, to)) = v.split_once("=>")
+            {
+                let (from, to) = (from.trim().to_string(), to.trim().to_string());
+                if !from.is_empty() && !to.is_empty() {
+                    pr.aliases.push((from, to));
+                }
+            }
+        }
+        pr.recent = recent_from(d.get("privatelibrary"));
         let fget = |k: &str| get("findduplicates", k);
         if let Some(v) = fget("source") {
             s.find_dups.source = v.to_string();
@@ -826,7 +855,7 @@ impl Settings {
                 s.plex_art.mappings.push(m);
             }
         }
-        if let Some(v) = get("window", "mode").filter(|v| matches!(*v, "organize" | "plex" | "games" | "quick")) {
+        if let Some(v) = get("window", "mode").filter(|v| matches!(*v, "organize" | "plex" | "games" | "quick" | "private")) {
             s.mode = v.to_string();
         }
         // Missing key (2.x / 3.1.1 files) = on, matching Encode FFS.
@@ -1001,6 +1030,7 @@ impl Settings {
                 "plex" => "plex",
                 "games" => "games",
                 "quick" => "quick",
+                "private" => "private",
                 _ => "organize",
             };
             (self.window_width, self.window_height, self.layout.clone(), mode)
@@ -1271,7 +1301,7 @@ games_columns = {games_cols}
 ; Tools > Options > "Reset window layout" (or deleting the keys above)
 ; restores the default window size, position and layout immediately.
 
-; Last tab: organize / plex / games / quick. Default: organize
+; Last tab: organize / plex / games / quick / private. Default: organize
 mode = {mode}
 
 ; ---------------------------------------------------------------------------
@@ -1462,6 +1492,23 @@ fallback = {quick_fallback}
 {quick_recent}
 
 ; ---------------------------------------------------------------------------
+; [PrivateLibrary] - the Private Library wizard tab (3.2.0)
+; ---------------------------------------------------------------------------
+[PrivateLibrary]
+; Main source folder for personal videos. Default: empty
+source = {priv_source}
+; Also scan subfolders. Allowed: true / false. Default: true
+include_subfolders = {priv_sub}
+; Default episode title when a filename leaves nothing after removing the
+; show name and date (e.g. Episode, Gameplay, Clip). Default: Episode
+fallback_title = {priv_fallback}
+; Flag exact duplicate video files (same size and SHA-256). Flag only;
+; never deletes. Allowed: true / false. Default: false
+flag_duplicates = {priv_dups}
+; Name aliases (whole-word, case-insensitive): alias1 = Short => Full Name
+{priv_aliases}{priv_recent}
+
+; ---------------------------------------------------------------------------
 ; [FindDuplicates] - Tools › Find duplicates (3.1.9)
 ; ---------------------------------------------------------------------------
 [FindDuplicates]
@@ -1609,6 +1656,12 @@ section = {art_section}
             quick_custom_extensions = one(&self.quick.custom_extensions),
             quick_fallback = self.quick.fallback.key(),
             quick_recent = recent_ini(&self.quick.recent),
+            priv_source = one(&self.private.source),
+            priv_sub = self.private.include_subfolders,
+            priv_fallback = one(self.private.fallback_or_default()),
+            priv_dups = self.private.flag_duplicates,
+            priv_aliases = aliases_ini(&self.private.aliases),
+            priv_recent = recent_ini(&self.private.recent),
             quick_check_dups = self.quick.check_for_duplicates,
             find_dups_source = one(&self.find_dups.source),
             find_dups_sub = self.find_dups.include_subfolders,
@@ -1680,17 +1733,36 @@ impl Settings {
     /// 3.0.6: the Source boxes start blank on every launch. The folders of
     /// the last session (from an older INI too) go into the Recent lists.
     pub fn start_blank(&mut self) {
-        let (f, p, g, q) =
-            (self.last_folder.clone(), self.plex.source.clone(), self.games.source.clone(), self.quick.source.clone());
+        let (f, p, g, q, pr) = (
+            self.last_folder.clone(),
+            self.plex.source.clone(),
+            self.games.source.clone(),
+            self.quick.source.clone(),
+            self.private.source.clone(),
+        );
         push_recent(&mut self.recent_folders, &f);
         push_recent(&mut self.plex.recent, &p);
         push_recent(&mut self.games.recent, &g);
         push_recent(&mut self.quick.recent, &q);
+        push_recent(&mut self.private.recent, &pr);
         self.last_folder.clear();
         self.plex.source.clear();
         self.games.source.clear();
         self.quick.source.clear();
+        self.private.source.clear();
     }
+}
+
+fn aliases_ini(aliases: &[(String, String)]) -> String {
+    let mut out = String::new();
+    for (i, (from, to)) in aliases.iter().take(64).enumerate() {
+        let f = from.replace(['\r', '\n'], " "); let f = f.trim();
+        let t = to.replace(['\r', '\n'], " "); let t = t.trim();
+        if !f.is_empty() && !t.is_empty() {
+            out.push_str(&format!("alias{} = {f} => {t}\n", i + 1));
+        }
+    }
+    out
 }
 
 fn rules_ini(rules: &[RuleSpec]) -> String {
@@ -2890,6 +2962,24 @@ month_folder = false
         // a whole pasted URL in the ini still yields just the token
         let t = text.replace("token = Zz9yXw8vUt7s", "token = http://x/?X-Plex-Token=Zz9yXw8vUt7s&a=1");
         assert_eq!(Settings::from_ini(&t).plex_art.token, "Zz9yXw8vUt7s");
+    }
+
+    #[test]
+    fn private_library_settings_round_trip() {
+        let mut s = Settings::default();
+        s.mode = "private".into();
+        s.private.source = "D:\\PersonalVideos".into();
+        s.private.include_subfolders = false;
+        s.private.fallback_title = "Gameplay".into();
+        s.private.flag_duplicates = true;
+        s.private.aliases = vec![("AB".into(), "Alex Carter".into()), ("Sammy".into(), "Sam".into())];
+        s.private.recent = vec!["D:\\Clips".into()];
+        let ini = s.to_ini();
+        assert!(ini.contains("[PrivateLibrary]"));
+        assert!(ini.contains("alias1 = AB => Alex Carter"));
+        let back = Settings::from_ini(&ini);
+        assert_eq!(back.mode, "private");
+        assert_eq!(back.private, s.private);
     }
 
     #[test]
