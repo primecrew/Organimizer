@@ -820,7 +820,11 @@ impl Settings {
                 }
             }
         }
-        pr.recent = recent_from(d.get("privatelibrary"));
+        pr.setup_height = prget("setup_panel_height").and_then(|v| parse_num(v, 40.0, 5000.0));
+        if !s.remember_layout {
+            s.private.setup_height = None;
+        }
+        s.private.recent = recent_from(d.get("privatelibrary"));
         let fget = |k: &str| get("findduplicates", k);
         if let Some(v) = fget("source") {
             s.find_dups.source = v.to_string();
@@ -1505,6 +1509,9 @@ fallback_title = {priv_fallback}
 ; Flag exact duplicate video files (same size and SHA-256). Flag only;
 ; never deletes. Allowed: true / false. Default: false
 flag_duplicates = {priv_dups}
+; Height of the setup area above the review grid, in points. Drag the divider
+; to change it. Empty = default height.
+setup_panel_height = {priv_setup_h}
 ; Name aliases (whole-word, case-insensitive): alias1 = Short => Full Name
 {priv_aliases}{priv_recent}
 
@@ -1660,6 +1667,7 @@ section = {art_section}
             priv_sub = self.private.include_subfolders,
             priv_fallback = one(self.private.fallback_or_default()),
             priv_dups = self.private.flag_duplicates,
+            priv_setup_h = if self.remember_layout { opt(self.private.setup_height) } else { String::new() },
             priv_aliases = aliases_ini(&self.private.aliases),
             priv_recent = recent_ini(&self.private.recent),
             quick_check_dups = self.quick.check_for_duplicates,
@@ -2974,6 +2982,7 @@ month_folder = false
         s.private.flag_duplicates = true;
         s.private.aliases = vec![("AB".into(), "Alex Carter".into()), ("Sammy".into(), "Sam".into())];
         s.private.recent = vec!["D:\\Clips".into()];
+        s.private.setup_height = Some(280.0);
         let ini = s.to_ini();
         assert!(ini.contains("[PrivateLibrary]"));
         assert!(ini.contains("alias1 = AB => Alex Carter"));

@@ -35,7 +35,7 @@ pub const ABOUT_NOTE: &str = "The exe is not code-signed, so Windows SmartScreen
 /// License line (About); the full text ships as LICENSE beside the exe.
 pub const LICENSE_LINE: &str = "Licensed under GPL v3";
 
-/// "Organimizer 3.2.0".
+/// "Organimizer 3.2.1".
 pub fn title_with_version() -> String {
     format!("{PRODUCT} {VERSION}")
 }
@@ -57,8 +57,8 @@ mod tests {
         assert_eq!(PREV_PRODUCT, "PrimeCrew Organimizer");
         assert_eq!(FORMER_NAME, "PhotoSorter");
         assert_eq!(PUBLISHER, "PrimeCrew Software");
-        assert_eq!(VERSION, "3.2.0");
-        assert_eq!(title_with_version(), "Organimizer 3.2.0");
+        assert_eq!(VERSION, "3.2.1");
+        assert_eq!(title_with_version(), "Organimizer 3.2.1");
         assert_eq!(MOVIES_TV_TAB, "Movies & TV");
         assert_eq!(GAME_SCREENSHOTS_TAB, "Game Screenshots");
         assert_eq!(QUICK_RENAME_TAB, "Quick rename");

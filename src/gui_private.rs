@@ -85,6 +85,7 @@ pub(super) struct PrivateState {
     last_undo_log: Option<PathBuf>,
     /// Track last fallback_title so edits can refresh unedited rows.
     last_fallback: String,
+    setup_narrow: bool,
 }
 
 impl PrivateState {
@@ -109,6 +110,40 @@ where
         ctx2.request_repaint();
     });
     PrivateWorker { rx, cancel, kind }
+}
+
+fn private_centered_hint(ui: &mut egui::Ui, text: &str, style: TextStyle) {
+    let width = (ui.available_width() - 16.0).max(1.0);
+    let mut job = egui::text::LayoutJob::simple(
+        text.to_owned(),
+        style.resolve(ui.style()),
+        grey(),
+        width,
+    );
+    job.halign = Align::Center;
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), galley.size().y), egui::Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), text));
+    // Center-aligned galleys use their origin as the horizontal center.
+    ui.painter().galley(egui::pos2(rect.center().x, rect.top()), galley, grey());
+}
+
+fn private_source_controls_width(ui: &egui::Ui, narrow: bool) -> f32 {
+    let sp = ui.spacing();
+    let width = |text: &str| {
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), TextStyle::Button.resolve(ui.style()), Color32::WHITE)
+            .size()
+            .x
+    };
+    let button = |text: &str| width(text) + 2.0 * sp.button_padding.x;
+    let mut total = button("Recent ⏷") + sp.item_spacing.x;
+    if !narrow {
+        total += width("Subfolders") + sp.icon_width + sp.icon_spacing
+            + button("+ Add folder…") + 2.0 * sp.item_spacing.x;
+    }
+    // TextEdit margins and rounding.
+    total + 14.0
 }
 
 impl App {
@@ -524,21 +559,146 @@ impl App {
     }
 
     fn private_setup(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let max_h = (ui.available_height() * 0.55).max(self.s.font_size * 10.0);
-        egui::Panel::top("private-setup")
-            .max_size(max_h)
+        // Deterministic heights in logical points from the very first frame.
+        // Windows display scaling changes physical pixels, not these points.
+        let fs = self.s.font_size;
+        let row = fs + 13.0;
+        let gap = ui.spacing().item_spacing.y;
+        // Keep the folder controls on one line whenever the path field still
+        // has a usable width; this saves vertical space in small windows.
+        let browse_w = ui.painter().layout_no_wrap(
+            "📂 Browse…".to_owned(), TextStyle::Button.resolve(ui.style()), Color32::WHITE
+        ).size().x + 2.0 * ui.spacing().button_padding.x;
+        let path_w = ui.available_width() - 16.0 - 26.0 - 16.0 - browse_w
+            - ui.spacing().item_spacing.x - private_source_controls_width(ui, false);
+        let narrow = path_w < fs * 8.0;
+        self.private.setup_narrow = narrow;
+        let mut extra = 0usize;
+        if narrow {
+            extra += 1;
+        }
+        if !self.private.extra_folders.is_empty() {
+            extra += 1;
+        }
+        if !self.s.private.source_trimmed().is_empty() {
+            let root = self.private_root();
+            if self.blocked_reason(&root).is_some() || !root.is_dir() {
+                extra += 1;
+            }
+        }
+        if !self.private.show_name.is_empty()
+            && check_filename_component(self.private.show_name.trim(), "Show name").is_some()
+        {
+            extra += 1;
+        }
+        // Section header, folder row, show/scan row and collapsed Advanced,
+        // including the card, panel margins and spacing.
+        let normal_fit = (fs * 1.12 + 13.0) + 3.0 * row + 7.0 * gap + 26.0
+            + extra as f32 * (row + gap);
+        let available = ui.available_height().max(1.0);
+        let review_reserve = (fs * 6.0 + 24.0).min(available * 0.38);
+        // Use tighter spacing only when the window is too short for the
+        // normal setup area and the review area together.
+        let compact = available < normal_fit + fs * 7.0 + 30.0;
+        let fit = if compact {
+            let crow = fs + 8.0;
+            (fs * 1.12 + 8.0) + 3.0 * crow + 7.0 * 3.0 + 26.0
+                + extra as f32 * (crow + 3.0)
+        } else {
+            normal_fit
+        };
+        let max_h = (available - review_reserve).max(1.0);
+        let default_h = fit.min(max_h);
+        // Default shows every basic control. The user may shrink the panel
+        // to give the review grid more room; the setup area then scrolls.
+        let min_h = (fs * 6.0 + 20.0).min(default_h);
+
+        let preferred = self.s.private.setup_height.unwrap_or(default_h);
+        let height = preferred.clamp(min_h, max_h);
+
+        const SALT: &str = "private-setup-resizable-v321";
+        let panel_id = ui.scope_id().with(SALT);
+        let resize_id = panel_id.with("__resize");
+        let before = ctx.read_response(resize_id);
+        let user_resizing = before
+            .as_ref()
+            .is_some_and(|r| r.dragged() || r.drag_stopped());
+        // Use our remembered choice rather than an auto-sized panel. This
+        // also preserves the choice across tab switches and temporary
+        // shrinking of the window.
+        let rect = egui::Rect::from_min_size(
+            ui.available_rect_before_wrap().min,
+            Vec2::new(ui.available_width(), height),
+        );
+        ctx.data_mut(|d| {
+            d.insert_persisted(panel_id, egui::containers::panel::PanelState { outer_rect: rect })
+        });
+
+        let result = egui::Panel::top(SALT)
+            .resizable(true)
+            .default_size(height)
+            .size_range(min_h..=max_h)
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-                    ui.add_space(4.0);
-                    let locked = self.private.moving();
-                    ui.add_enabled_ui(!locked, |ui| {
-                        self.private_source_section(ui, ctx);
+                // Visible scroll bar when the setup contents overflow.
+                ui.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
+                if compact {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    ui.spacing_mut().button_padding.y = 2.0;
+                    ui.spacing_mut().interact_size.y = fs + 6.0;
+                }
+                let max_scroll = ui.available_height().max(0.0);
+                ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
+                egui::ScrollArea::vertical()
+                    .id_salt("private-setup-scroll")
+                    .auto_shrink([false, false])
+                    .min_scrolled_height(0.0)
+                    .max_height(max_scroll)
+                    .show(ui, |ui| {
                         ui.add_space(4.0);
-                        self.private_advanced_section(ui, ctx);
+                        let locked = self.private.moving();
+                        ui.add_enabled_ui(!locked, |ui| {
+                            self.private_source_section(ui, ctx);
+                            ui.add_space(4.0);
+                            self.private_advanced_section(ui, ctx);
+                        });
+                        ui.add_space(4.0);
                     });
-                    ui.add_space(4.0);
-                });
             });
+
+        let after = ctx.read_response(resize_id);
+        let resized = user_resizing
+            || after.as_ref().is_some_and(|r| r.dragged() || r.drag_stopped());
+        if resized {
+            let h = result.response.rect.height();
+            if h.is_finite() && h > 0.0 && (h - height).abs() >= 0.5 {
+                self.s.private.setup_height = Some(h.round());
+            }
+        }
+
+        // A small grip makes the draggable divider discoverable.
+        let panel_rect = result.response.rect;
+        let hovered = after.as_ref().is_some_and(|r| r.hovered() || r.dragged());
+        let color = if hovered { accent(ui) } else { grey() };
+        let center = egui::pos2(panel_rect.center().x, panel_rect.bottom() - 2.0);
+        ui.painter().line_segment(
+            [center - Vec2::new(22.0, 0.0), center + Vec2::new(22.0, 0.0)],
+            Stroke::new(3.0, color),
+        );
+        if let Some(r) = after {
+            r.on_hover_text("Drag to resize the setup and review areas");
+        }
+    }
+
+    fn private_folder_options(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.checkbox(&mut self.s.private.include_subfolders, "Subfolders")
+            .on_hover_text("Also include videos inside subfolders");
+        if ui
+            .button("+ Add folder…")
+            .on_hover_text("Optional: merge videos from another folder into this same show")
+            .clicked()
+        {
+            self.private_add_extra_folder(ctx);
+        }
     }
 
     fn private_source_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -562,12 +722,13 @@ impl App {
                 if ui.button("📂 Browse…").on_hover_text("Pick the main folder containing your videos").clicked() {
                     self.private_browse(Some(ctx));
                 }
-                let extra_w = self.s.font_size * 24.5;
+                let narrow = self.private.setup_narrow;
+                let extra_w = private_source_controls_width(ui, narrow);
                 let r = ui
                     .add(
                         egui::TextEdit::singleline(&mut self.s.private.source)
                             .hint_text("…or drop a video folder here")
-                            .desired_width((ui.available_width() - extra_w).max(120.0)),
+                            .desired_width((ui.available_width() - extra_w).max(40.0)),
                     )
                     .on_hover_text(
                         "Main folder for this show. Season YYYY folders are created inside it; only video files are touched.",
@@ -581,16 +742,14 @@ impl App {
                 if let Some(p) = recent_menu(ui, &self.s.private.recent) {
                     self.private_set_source(Path::new(&p), Some(ctx));
                 }
-                ui.checkbox(&mut self.s.private.include_subfolders, "Subfolders")
-                    .on_hover_text("Also include videos inside subfolders");
-                if ui
-                    .button("+ Add folder…")
-                    .on_hover_text("Optional: merge videos from another folder into this same show")
-                    .clicked()
-                {
-                    self.private_add_extra_folder(ctx);
+                if !narrow {
+                    self.private_folder_options(ui, ctx);
                 }
             });
+            // Use the outer tab width, matching private_setup.
+            if self.private.setup_narrow {
+                ui.horizontal(|ui| self.private_folder_options(ui, ctx));
+            }
 
             // Extra merged folders (if any)
             if !self.private.extra_folders.is_empty() {
@@ -622,7 +781,7 @@ impl App {
                     .add(
                         egui::TextEdit::singleline(&mut self.private.show_name)
                             .hint_text("e.g. Weekend Golf")
-                            .desired_width((self.s.font_size * 18.0).min(ui.available_width() * 0.45)),
+                            .desired_width((self.s.font_size * 18.0).min(ui.available_width() * 0.4)),
                     )
                     .on_hover_text(
                         "Defaults to the folder name. Used for the locked episode prefix and stripped from suggested titles.",
@@ -646,14 +805,13 @@ impl App {
                 } else {
                     self.private.show_name.trim()
                 };
-                ui.label(
-                    RichText::new(format!(
-                        "Output: Season YYYY\\{show_preview} - SYYYYEnn - YYYY-MM-DD Title.ext"
-                    ))
-                    .small()
-                    .color(grey()),
-                )
-                .on_hover_text("Plex & Jellyfin TV-style naming. Only video files are touched; other files are ignored.");
+                let output = format!(
+                    "Output: Season YYYY\\{show_preview} - SYYYYEnn - YYYY-MM-DD Title.ext"
+                );
+                ui.add(egui::Label::new(RichText::new(&output).small().color(grey())).truncate())
+                    .on_hover_text(format!(
+                        "{output}\nPlex & Jellyfin TV-style naming. Only video files are touched; other files are ignored."
+                    ));
             });
 
             // Validation messages
@@ -867,30 +1025,41 @@ impl App {
             }
         });
 
-        if !self.private.has_scanned {
-            ui.add_space(16.0);
-            ui.vertical_centered(|ui| {
-                ui.label(
-                    RichText::new("Pick a folder with your videos above and click Scan videos.")
-                        .color(grey()),
-                );
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(
-                        "Dates are read from filenames first, then video metadata, then file modified time. Nothing changes until you click Apply.",
-                    )
-                    .small()
-                    .color(grey()),
-                );
-            });
-            return;
-        }
-
-        if self.private.rows.is_empty() {
-            ui.add_space(16.0);
-            ui.vertical_centered(|ui| {
-                ui.label(RichText::new("No video files were found in the selected folder(s).").color(grey()));
-            });
+        if !self.private.has_scanned || self.private.rows.is_empty() {
+            let scanned = self.private.has_scanned;
+            egui::ScrollArea::vertical()
+                .id_salt("private-empty-scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add_space(if ui.available_height() < 120.0 { 4.0 } else { 16.0 });
+                    let width = ui.available_width().max(1.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(width, 0.0),
+                        Layout::top_down(Align::Center),
+                        |ui| {
+                            ui.set_width(width);
+                            if scanned {
+                                private_centered_hint(
+                                    ui,
+                                    "No video files were found in the selected folder(s).",
+                                    TextStyle::Body,
+                                );
+                            } else {
+                                private_centered_hint(
+                                    ui,
+                                    "Pick a folder with your videos above and click Scan videos.",
+                                    TextStyle::Body,
+                                );
+                                ui.add_space(4.0);
+                                private_centered_hint(
+                                    ui,
+                                    "Dates are read from filenames first, then video metadata, then file modified time. Nothing changes until you click Apply.",
+                                    TextStyle::Small,
+                                );
+                            }
+                        },
+                    );
+                });
             return;
         }
 
@@ -1166,7 +1335,8 @@ impl App {
                         ui.label(text);
                     }
                 } else if !self.private.status.is_empty() {
-                    ui.label(RichText::new(&self.private.status).small().color(grey()));
+                    ui.add(egui::Label::new(RichText::new(&self.private.status).small().color(grey())).truncate())
+                        .on_hover_text(&self.private.status);
                 }
             });
             ui.add_space(4.0);

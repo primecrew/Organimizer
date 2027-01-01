@@ -529,13 +529,14 @@ impl App {
     fn layout_snapshot(&self) -> String {
         if self.s.remember_layout {
             format!(
-                "on|{:?}|{}|{}|{}|{}|{:?}",
+                "on|{:?}|{}|{}|{}|{}|{:?}|{:?}",
                 self.s.theme,
                 self.s.font_size,
                 self.s.window_width.round(),
                 self.s.window_height.round(),
                 self.s.mode,
-                self.s.layout
+                self.s.layout,
+                self.s.private.setup_height
             )
         } else {
             // Layout changes are not persisted; theme and text size still are.
@@ -595,6 +596,7 @@ impl App {
     /// maximized, default panel height / column widths / open sections.
     fn reset_layout(&mut self, ctx: &egui::Context) {
         self.s.layout = WindowLayout::default();
+        self.s.private.setup_height = None;
         let [w, h] = window_state::DEFAULT_SIZE;
         let p = window_state::restore_placement(None, [w, h], false, &organimizer::desktop::monitor_work_areas());
         (self.s.window_width, self.s.window_height) = (p.size[0], p.size[1]);
@@ -2295,6 +2297,16 @@ impl App {
                         ui.label(RichText::new(about::PRODUCT).heading().strong());
                         ui.label(RichText::new(format!("v{}", about::VERSION)).weak().small());
                     });
+                    if self.mode == v3::Mode::Private {
+                        // Reserve room for the text-size and theme buttons.
+                        let buttons = ["A−", "A+", "Light"].into_iter().map(|t| {
+                            ui.painter().layout_no_wrap(
+                                t.to_owned(), TextStyle::Button.resolve(ui.style()), Color32::WHITE
+                            ).size().x + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x
+                        }).sum::<f32>();
+                        let width = (ui.available_width() - buttons - 8.0).max(40.0);
+                        ui.set_max_width(width);
+                    }
                     let tagline = "Rename & sort files into date folders · organize movies and TV shows for Plex, Jellyfin, and Emby · Steam screenshots · Quick rename";
                     ui.add(egui::Label::new(RichText::new(tagline).weak()).truncate()).on_hover_text(tagline);
                 });
@@ -2374,7 +2386,16 @@ impl App {
                     ui.add(egui::ProgressBar::new(self.progress).desired_width(220.0).show_percentage().animate(true));
                     ui.add(egui::Label::new(&self.progress_text).truncate());
                 } else {
-                    let w = (ui.available_width() - self.s.font_size * 12.0).max(80.0);
+                    let reserved = if self.mode == v3::Mode::Private {
+                        ui.painter().layout_no_wrap(
+                            format!("Settings: {}", settings::INI_NAME),
+                            TextStyle::Body.resolve(ui.style()),
+                            Color32::WHITE,
+                        ).size().x + ui.spacing().item_spacing.x + 8.0
+                    } else {
+                        self.s.font_size * 12.0
+                    };
+                    let w = (ui.available_width() - reserved).max(80.0);
                     let h = ui.spacing().interact_size.y;
                     ui.allocate_ui_with_layout(Vec2::new(w, h), Layout::left_to_right(Align::Center), |ui| {
                         ui.add(egui::Label::new(&self.status).truncate());

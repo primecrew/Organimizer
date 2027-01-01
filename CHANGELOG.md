@@ -4,6 +4,11 @@ All versions are Windows 10/11 builds (portable exe; from 2.0.5 also an
 installer). None of them is code-signed, and so far they have been tested on
 Linux and under Wine only, not on a real Windows PC.
 
+## 3.2.1 – Private Library: resizable setup area (branch `v3-organimizer`, pre-release)
+- Fixed the Private Library setup area collapsing and hiding controls on Windows. The first frame now uses a fixed initial height that fits the basic setup rows at 100%, 125% and 150% display scaling.
+- Drag the divider between the setup area and the review grid to resize them. The chosen height is saved in `Organimizer.ini` when Remember window position and layout is on.
+- The setup area scrolls when Advanced is expanded or the window is small. Narrow windows or large text place the folder options on a separate row, and empty-state hints wrap and stay centered. On this tab, the header and status bar reserve room for the controls on the right.
+
 ## 3.2.0 – Private Library wizard tab for personal videos (branch `v3-organimizer`, pre-release)
 - **New Private Library tab**: turns personal videos (game captures, phone clips, family events) into a Plex/Jellyfin-friendly TV-style show (`<Show>\Season YYYY\<Show> - SYYYYEnn - YYYY-MM-DD Title.ext`), numbered in date order within each year (ties keep a stable order by original filename).
 - **Multi-folder source & Show name**: pick a main folder and optionally merge additional folders into the same show; Show name defaults to the folder name and is editable. Only video files are touched; other files are ignored.

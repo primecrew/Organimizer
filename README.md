@@ -1,4 +1,4 @@
-# Organimizer 3.2.0
+# Organimizer 3.2.1
 
 By PrimeCrew Software. Formerly **PhotoSorter** (2.x; the last PhotoSorter
 release is [v2.0.5](https://github.com/primecrew/Organimizer/releases/tag/v2.0.5)).
@@ -45,7 +45,7 @@ deleted, and the last run can be undone.
 > (Movies & TV: files are ticked after a manual TMDB match; Select all /
 > Select none), 3.1.16 (Movies & TV: Doctor Who specials and show
 > years) 3.1.17 (Movies & TV: Select all / none fixes, TV episode
-> assignment for DVD rips, Auto / TV shows / Movies) and **3.2.0** (new **Private Library** wizard tab for personal videos) are pre-releases on `v3-organimizer`.
+> assignment for DVD rips, Auto / TV shows / Movies) 3.2.0 (new **Private Library** wizard tab for personal videos) and **3.2.1** (Private Library: resizable setup area and wrapped, centered hints) are pre-releases on `v3-organimizer`.
 > OpenSubtitles stays on `feature/opensubtitles` and is not in this
 > release.
 >

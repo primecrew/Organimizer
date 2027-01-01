@@ -30,6 +30,8 @@ Only video files are touched; photos, notes, and other files are left alone. Exi
 3. **Show name** defaults to the main folder's name. Edit it if you want a different show name; Season folders (`Season YYYY`) are created inside the main folder.
 4. Click **Scan videos** (picking a folder via Browse, Recent, or drag-and-drop scans automatically).
 
+Drag the divider between **1. Source & Show** and **2. Review & edit episodes** to give either area more room. Organimizer remembers the divider position when **Remember window position and layout** is on. Scroll inside the setup area to reach options that do not fit, for example when **Advanced** is expanded.
+
 ## How dates and titles are suggested
 
 - **Dates** are found in this order, and the **Date from** column shows which source was used for each row:

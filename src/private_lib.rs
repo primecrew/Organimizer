@@ -36,6 +36,8 @@ pub struct PrivateSettings {
     pub flag_duplicates: bool,
     /// Recent source folders (max 4).
     pub recent: Vec<String>,
+    /// Height of the setup panel chosen by dragging the divider, in points.
+    pub setup_height: Option<f32>,
 }
 
 impl Default for PrivateSettings {
@@ -47,6 +49,7 @@ impl Default for PrivateSettings {
             aliases: Vec::new(),
             flag_duplicates: false,
             recent: Vec::new(),
+            setup_height: None,
         }
     }
 }
